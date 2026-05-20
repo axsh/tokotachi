@@ -4,12 +4,28 @@
 
 [New]
 
-- Release tags in the `vX.Y.Z` format (e.g., `v0.4.4`) are now added on the same commit as legacy tags (e.g., `tt-v0.4.4`), enabling external Go projects to refer to specific versions using commands like `go get github.com/axsh/tokotachi@v0.4.4` with proper semantic versioning.
-- Version selection and fetching through Go module proxies (`proxy.golang.org`) with the `vX.Y.Z` tag format is now fully supported.
+- エディタ起動設定のカスタマイズが外部YAMLファイル（editor.yaml）で可能となり、独自/新規エディタの追加や設定変更をユーザーが自由に実施可能に
+- editor.yamlはsystem（自動生成・管理）とuser（ユーザー編集・上書き）のセクションを分離
+- cmd/type/argsや引数テンプレート（{path}, {container}, {uri}）等の構造化された共通・OS別設定に対応
+- editor.yamlが未存在時は、解説付きの初期設定ファイルを自動生成
+- 任意のエディタ名がeditor.yamlに定義可能となり、--editorで指定できるように
+- 新規ファイル: pkg/editor/config.go（設定管理・ロード）, pkg/editor/launcher.go（カスタムランチャー）, pkg/editor/config_test.go（テスト）を追加
+- YAML定義の自動パース/生成にgopkg.in/yaml.v3を導入
+- 不正なeditor.yaml読み込み時は警告を表示、動作はデフォルト値で継続
+- OSごとの上書き設定機能を追加
+- 統合テストにマージシナリオ等の自動検証を追加
 
 [Changed]
 
-- The GitHub release tag format is unified to `vX.Y.Z` (without the tool ID prefix).
-- The `publish.sh` script now generates tags using only the version (e.g., `v0.4.4`), instead of including the tool ID.
-- The tag extraction logic in `github-upload.sh` has been updated to target all tags starting with `v` and follow the `vX.Y.Z` format, with no further pre-processing steps.
-- The LLM prompt in `features/release-note/internal/summarizer/summarizer.go` and generated release notes have switched from Japanese to English, and now use English headings ([New], [Changed], [Removed], etc.).
+- --editor で指定可能なエディタ名を、ハードコーディングからeditor.yamlの全定義に拡張
+- エディタ起動コマンド・引数管理をttコマンド内での個別実装から、editor.yamlによる動的カスタマイズに移行
+- エディタ起動ロジックをCustomLauncherに集約
+- 既存環境変数（TT_CMD_CODE等）はeditor.yamlより高優先度で動作し互換性維持
+- エディタ設定が構造化された引数管理と状況分岐・テンプレート置換をサポート
+- 設定ファイルエラー時の挙動が、“致命的エラーで中断”から“警告表示＆自動デフォルトフォールバック”に変更
+- editor.yamlファイルにガイドコメントや説明（マニュアル）を自動挿入
+
+[Removed]
+
+- pkg/editor/ag.go, pkg/editor/vscode.go, pkg/editor/cursor.go, pkg/editor/factory.goなど、エディタ個別実装コードをすべて撤廃
+- エディタ名やコマンド・引数のハードコーディング、個別新規エディタ追加入りリリース工程を不要化
