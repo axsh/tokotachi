@@ -34,8 +34,9 @@ that directs you to the appropriate architecture document based on your task.
    - Update the relevant architecture document
    - If a design decision was made, record it in `prompts/memory/decisions.md`
    - If an invariant was added or changed, update `prompts/memory/invariants.md`
-   - If you added a new memory document or changed frontmatter metadata,
-     run `./scripts/prompt/deploy.sh --force` to regenerate the index.
+   - If you added, modified, or deleted any memory documents in `prompts/memory/` (including content or frontmatter changes),
+     you MUST run `./scripts/prompt/compile.sh` to compile the memory documents (this converts the information in the `prompts/memory/` folder into skills for the coding agent and verifies metadata integrity).
+   - If compilation succeeds without any errors, run `./scripts/prompt/deploy.sh --force` to deploy the changes (this reflects the compiled skills to the active directory where the coding agent's skills are stored).
 
 3. **When unsure**:
    - Write to `prompts/memory/inbox.md`
