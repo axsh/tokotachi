@@ -108,7 +108,6 @@ logger.Debug("routing request", "model", model, "provider", provider, "mode", mo
 | Bifrost Driver | `bifrost-driver` |
 | Config Loader | `config` |
 | Vault | `vault` |
-| 設計データベース CLI | `designdb` |
 | 進捗報告書の道具 | `progress-report` |
 
 ## 3. フィールド命名規則
@@ -133,7 +132,7 @@ logger.Debug("routing request", "model", model, "provider", provider, "mode", mo
 
 - **GUI サーバ**: 全リクエストを trace middleware で包み、完了時に INFO で 1 行出す。フィールド: `method`, `path`, `status`, `duration_ms`, `trace_id`
 - **CLI の db コマンド** (`db setup`, `db migrate`, `db status`): 実行ごとに trace_id を発行し、以降のログに付ける
-- **ジョブのワーカー / `jobs enqueue`**: ログに少なくとも `job_id`, `kind`, `tenant_id`, `attempts`, `trace_id` を付ける（機微や本文は載せない）
+- **ジョブのワーカー / `jobs enqueue`**: ログに少なくとも `job_id`, `kind`, `attempts`, `trace_id` を付ける（機微や本文は載せない）
 - **ファイル / アーカイブ**: ファイル名・オブジェクトキー・中身・SHA-256 の全文をログに出さない。識別子は `file_id` / `blob_id` / `size_bytes` などに限る
 
 ## 4. 実装における注意事項

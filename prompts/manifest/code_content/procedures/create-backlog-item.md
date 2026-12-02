@@ -53,11 +53,11 @@ tags:
 
 1.  **ステータスの取得**:
     *   `scripts/utils/show_current_status.sh` を実行し、JSON 出力から `phase`、`branch` を取得する。
-    *   採番に `next_backlogs_id` は使わない（`tt kdb backlog add` が次の空き id を決める）。
+    *   番号は自分で決めない。`local_id` は `tt kdb backlog add` が決める。
     *   以下、`[Phase]`、`[Branch]` とする。
 2.  **重なりの確認**:
     *   `tt help kdb backlog list` を読む。
-    *   `tt kdb backlog list --phase [Phase] --branch [Branch] --match <要約の正規表現>` で同じ事項が無いかを確かめる。
+    *   `tt kdb backlog list --phase [Phase] --branch [Branch] --include-closed 1 --match <要約の正規表現>` で同じ事項が無いかを確かめる。`--include-closed 1` を付けないと、状態が `決着` と `取り下げ` の項目は一覧に出ないので、すでに決まった事項と重複して作るおそれがある。
     *   `list --match` は `file_name` も検索する。候補のファイル名が使われていないかは `tt kdb backlog get --file-name <候補>` で確かめる（見つからなければ終了コード 1 で、それは「使える」の意味）。
     *   同じ事項があれば新規は作らず、`tt kdb backlog update`（経緯の追記は `--append-history`）で直す。詳細は help。
 
@@ -106,7 +106,7 @@ tt kdb backlog add \
 
 5.  `--file-name` がユニーク制約に当たって失敗したら（終了コード 1）、失敗 JSON の `conflict`（既存の `file_name`・`uuid`・`title`）と `requested_file_name` を読み、同じ事項なら新規は作らず `update` で直す。別の事項なら、違いが分かる名前に直して再実行する。規則違反（終了コード 2）のときは、文字種と長さを直す。
 6.  成功 JSON の `item.uuid`（または `uuid`）を取り、文書では `backlog:<uuid>` と書く。
-7.  `prompts/phases/.../backlogs/` に新しい `.md` が増えていないことを確かめる。corpus には、項目ごとに `items/<file_name>.json` ができる（`pack` の結果の `file_count` と `written` で確かめられる）。
+7.  `prompts/phases/.../backlogs/` に新しい `.md` が増えていないことを確かめる。`add` が書くのは作業層（`shared/kdb/backlog/data/<branch-id>/backlog.sqlite`）だけである。corpus には、次の `pack`（共有するときは `tt kdb-track systematize`）で、項目ごとに `items/<aa>/<bb>/<uuid>.json` ができる（`aa` と `bb` は uuid の先頭 4 桁）。`pack` の結果の `item_count`・`written`・`removed` で確かめられる。
 
 ## 5. 答えが出たとき
 

@@ -7,9 +7,10 @@ title: Systematize Knowledge Database
 trigger:
   command: systematize-knowledge-database
 description: >-
-  Distill a knowledge-DB cache, dump to tmp, simple-merge into data/, pack to
-  corpus/ under the configured kdb-root (default shared/kdb) so the repository
-  holds the shared source of truth (symmetric to systematize-far-knowledge).
+  Write every dirty knowledge DB back to corpus/ under the configured kdb-root
+  (default shared/kdb) so the repository holds the shared source of truth: the
+  built-in backlog imports and packs; a delegated KDB runs distill, dump,
+  simple-merge, and pack (symmetric to systematize-far-knowledge).
 tags:
   - baseline
 ---
@@ -56,7 +57,7 @@ tt kdb-track systematize --id backlog
 
 ## Step 5: 任意の確認
 
-別環境や作業層が無い状態で、当該知識の status を呼んでよい。backlog なら `tt kdb backlog status` で、取り込まれた件数が共有層の件数と一致し、`dirty` が false になることを確かめる。委譲 KDB なら unpack → restore → status を使い、その他の操作は `tt help kdb` で読む。
+別環境や作業層が無い状態で、当該知識の status を呼んでよい。backlog なら `tt kdb backlog status` で、取り込まれた件数が共有層の件数と一致し、`dirty` が false になることを確かめる。委譲 KDB の場合、`tt kdb <id>` が受け付ける操作は status・distill・dump・merge・pack だけである。unpack と restore は、その KDB 自身のスクリプトで実行し、そのあとに `tt kdb <id> status` で確かめる。操作の詳細は `tt help kdb` で読む。
 
 ## Interaction Rules
 
