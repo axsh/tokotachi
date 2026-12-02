@@ -13,16 +13,16 @@ type Ops struct {
 	P paths.Paths
 }
 
-// Flag names accepted by each CRUD op (identical to the former *.sh scripts).
+// Flag names accepted by each CRUD op.
 var (
-	AddFlags = []string{"phase", "branch", "id", "slug", "title", "kind", "ask-to", "due", "origin",
+	AddFlags = []string{"phase", "branch", "id", "file-name", "slug", "title", "kind", "ask-to", "due", "origin",
 		"problem", "current-handling", "options", "questions", "after-decision", "history", "state",
 		"state-date", "decision"}
-	GetFlags    = []string{"uuid", "phase", "branch", "id"}
-	UpdateFlags = []string{"phase", "branch", "id", "slug", "title", "state", "state-date", "kind", "ask-to",
-		"due", "origin", "decision", "problem", "current-handling", "options", "questions",
+	GetFlags    = []string{"uuid", "file-name", "phase", "branch", "id"}
+	UpdateFlags = []string{"uuid", "phase", "branch", "id", "file-name", "slug", "title", "state", "state-date", "kind",
+		"ask-to", "due", "origin", "decision", "problem", "current-handling", "options", "questions",
 		"after-decision", "history", "append-history"}
-	ResolveFlags = []string{"phase", "branch", "id", "state", "decision"}
+	ResolveFlags = []string{"uuid", "phase", "branch", "id", "state", "decision"}
 	ListFlags    = []string{"phase", "branch", "state", "kind", "match", "include-closed", "limit", "offset", "sort", "order"}
 )
 
@@ -33,9 +33,127 @@ func (o Ops) openStore() (*Store, error) {
 	return Open(o.P.DBPath)
 }
 
-// Add inserts a new item (add.sh).
+// selector is a validated item selector: a uuid, a file_name, a table position
+// (phase, branch, id), or several of them that must agree.
+type selector struct {
+	uuid              string // lower-cased
+	fileName          string
+	phase, branch, id string
+}
+
+// parseSelector validates the selector flags (usage errors, exit 2). A file_name
+// selects an item only when allowFileName is set (get); for update the --file-name
+// flag is the new name, not a selector.
+func parseSelector(f Flags, allowFileName bool) (selector, error) {
+	var sel selector
+	haveUUID := f.Get("uuid") != ""
+	haveName := allowFileName && f.Get("file-name") != ""
+	haveKey := f.Get("phase") != "" || f.Get("branch") != "" || f.Get("id") != ""
+	if !haveUUID && !haveName && !haveKey {
+		msg := "give --uuid, or --phase --branch --id"
+		if allowFileName {
+			msg += ", or --file-name"
+		}
+		return sel, usageErr("%s", msg)
+	}
+	if haveKey {
+		if err := f.Need("phase", "branch", "id"); err != nil {
+			return sel, err
+		}
+		if err := CheckName("phase", f.Get("phase")); err != nil {
+			return sel, err
+		}
+		if err := CheckName("branch", f.Get("branch")); err != nil {
+			return sel, err
+		}
+		if err := CheckLocalID(f.Get("id")); err != nil {
+			return sel, err
+		}
+		sel.phase, sel.branch, sel.id = f.Get("phase"), f.Get("branch"), f.Get("id")
+	}
+	if haveUUID {
+		if err := CheckUUID(f.Get("uuid")); err != nil {
+			return sel, err
+		}
+		sel.uuid = strings.ToLower(f.Get("uuid"))
+	}
+	if haveName {
+		if err := CheckFileName(f.Get("file-name")); err != nil {
+			return sel, err
+		}
+		sel.fileName = f.Get("file-name")
+	}
+	return sel, nil
+}
+
+// find looks the item up by every given selector. Selectors that point to
+// different items, or that match nothing, fail with exit 1.
+func (sel selector) find(s *Store) (Item, error) {
+	type hit struct {
+		kind string
+		it   Item
+	}
+	var hits []hit
+	lookup := func(kind, notFound string, it Item, ok bool, err error) error {
+		if err != nil {
+			return bizErr("database error: %v", err)
+		}
+		if !ok {
+			return bizErr("item not found: %s", notFound)
+		}
+		hits = append(hits, hit{kind, it})
+		return nil
+	}
+	if sel.uuid != "" {
+		it, ok, err := s.GetByUUID(sel.uuid)
+		if err := lookup("uuid", "uuid "+sel.uuid, it, ok, err); err != nil {
+			return Item{}, err
+		}
+	}
+	if sel.fileName != "" {
+		it, ok, err := s.GetByFileName(sel.fileName)
+		if err := lookup("name", "file_name "+sel.fileName, it, ok, err); err != nil {
+			return Item{}, err
+		}
+	}
+	if sel.id != "" {
+		it, ok, err := s.GetByKey(sel.phase, sel.branch, sel.id)
+		if err := lookup("key", sel.phase+"/"+sel.branch+"/"+sel.id, it, ok, err); err != nil {
+			return Item{}, err
+		}
+	}
+	first := hits[0]
+	for _, h := range hits[1:] {
+		if strings.EqualFold(h.it.UUID, first.it.UUID) {
+			continue
+		}
+		key := sel.phase + "/" + sel.branch + "/" + sel.id
+		switch {
+		case h.kind == "name":
+			return Item{}, bizErr("--file-name %s does not match the item selected by the other selectors", sel.fileName)
+		case first.kind == "uuid":
+			return Item{}, bizErr("uuid %s does not match key %s", sel.uuid, key)
+		default:
+			return Item{}, bizErr("--file-name %s does not match key %s", sel.fileName, key)
+		}
+	}
+	return first.it, nil
+}
+
+// fileNameConflictErr reports that requested is already the file_name of other.
+// The failure JSON carries the existing item so the caller can pick a better name.
+func fileNameConflictErr(requested string, other Item) *OpError {
+	return bizErrExtra(map[string]any{
+		"requested_file_name": requested,
+		"conflict":            map[string]any{"file_name": other.FileName, "uuid": other.UUID, "title": other.Title},
+	}, "file_name '%s' is already used by item %s (title: %q); file_name must be unique ignoring case. "+
+		"Choose a name that tells this item apart (what it decides, for which scope) instead of appending a serial number",
+		requested, other.UUID, other.Title)
+}
+
+// Add inserts a new item.
 func (o Ops) Add(f Flags) (map[string]any, error) {
-	if err := f.Need("phase", "branch", "title", "kind"); err != nil {
+	if err := f.Need("phase", "branch", "title", "kind", "file-name"); err != nil {
 		return nil, err
 	}
 	if err := CheckName("phase", f.Get("phase")); err != nil {
@@ -45,6 +163,10 @@ func (o Ops) Add(f Flags) (map[string]any, error) {
 		return nil, err
 	}
 	if err := CheckKind(f.Get("kind")); err != nil {
+		return nil, err
+	}
+	fileName := f.Get("file-name")
+	if err := CheckFileName(fileName); err != nil {
 		return nil, err
 	}
 	state := StateUnconfirmed
@@ -79,6 +201,12 @@ func (o Ops) Add(f Flags) (map[string]any, error) {
 		maxAttempts = 1
 	}
 	for attempt := 1; ; attempt++ {
+		// The file name is checked first so that a clash never consumes a table position.
+		if other, taken, err := s.GetByFileName(fileName); err != nil {
+			return nil, bizErr("database error: %v", err)
+		} else if taken {
+			return nil, fileNameConflictErr(fileName, other)
+		}
 		localID := f.Get("id")
 		if !idGiven {
 			if localID, err = s.NextLocalID(f.Get("phase"), f.Get("branch")); err != nil {
@@ -102,11 +230,17 @@ func (o Ops) Add(f Flags) (map[string]any, error) {
 			Kind: f.Get("kind"), AskTo: f.Get("ask-to"), Due: f.Get("due"), Origin: f.Get("origin"),
 			Decision: f.Get("decision"), Problem: f.Get("problem"), CurrentHandling: f.Get("current-handling"),
 			Options: f.Get("options"), Questions: f.Get("questions"), AfterDecision: f.Get("after-decision"),
-			History: f.Get("history"), CreatedAt: today, UpdatedAt: today, UUID: id,
+			History: f.Get("history"), CreatedAt: today, UpdatedAt: today, UUID: id, FileName: fileName,
 		}
 		if err := s.Insert(it); err != nil {
-			if strings.Contains(err.Error(), "UNIQUE") && attempt < maxAttempts {
-				continue
+			if strings.Contains(err.Error(), "UNIQUE") {
+				// Another process may have taken the file name in the meantime.
+				if other, taken, gerr := s.GetByFileName(fileName); gerr == nil && taken {
+					return nil, fileNameConflictErr(fileName, other)
+				}
+				if attempt < maxAttempts {
+					continue
+				}
 			}
 			return nil, bizErr("%v", err)
 		}
@@ -118,85 +252,37 @@ func (o Ops) Add(f Flags) (map[string]any, error) {
 	}
 }
 
-// Get returns one item by uuid and/or logical key (get.sh).
+// Get returns one item by uuid, file_name and/or table position.
 func (o Ops) Get(f Flags) (map[string]any, error) {
-	haveUUID := f.Get("uuid") != ""
-	haveKey := f.Get("phase") != "" || f.Get("branch") != "" || f.Get("id") != ""
-	if !haveUUID && !haveKey {
-		return nil, usageErr("give --uuid, or --phase --branch --id")
-	}
-	if haveKey {
-		if err := f.Need("phase", "branch", "id"); err != nil {
-			return nil, err
-		}
-		if err := CheckName("phase", f.Get("phase")); err != nil {
-			return nil, err
-		}
-		if err := CheckName("branch", f.Get("branch")); err != nil {
-			return nil, err
-		}
-		if err := CheckLocalID(f.Get("id")); err != nil {
-			return nil, err
-		}
-	}
-	uuidVal := ""
-	if haveUUID {
-		if err := CheckUUID(f.Get("uuid")); err != nil {
-			return nil, err
-		}
-		uuidVal = strings.ToLower(f.Get("uuid"))
+	sel, err := parseSelector(f, true)
+	if err != nil {
+		return nil, err
 	}
 	s, err := o.openStore()
 	if err != nil {
 		return nil, err
 	}
 	defer s.Close()
-
-	if haveUUID {
-		item, ok, err := s.GetByUUID(uuidVal)
-		if err != nil {
-			return nil, bizErr("database error: %v", err)
-		}
-		if !ok {
-			return nil, bizErr("item not found: uuid %s", uuidVal)
-		}
-		if haveKey {
-			keyed, kok, err := s.GetByKey(f.Get("phase"), f.Get("branch"), f.Get("id"))
-			if err != nil {
-				return nil, bizErr("database error: %v", err)
-			}
-			if !kok || !keyed.Equal(item) {
-				return nil, bizErr("uuid %s does not match key %s/%s/%s", uuidVal, f.Get("phase"), f.Get("branch"), f.Get("id"))
-			}
-		}
-		return map[string]any{"item": item}, nil
-	}
-	item, ok, err := s.GetByKey(f.Get("phase"), f.Get("branch"), f.Get("id"))
+	item, err := sel.find(s)
 	if err != nil {
-		return nil, bizErr("database error: %v", err)
-	}
-	if !ok {
-		return nil, bizErr("item not found: %s/%s/%s", f.Get("phase"), f.Get("branch"), f.Get("id"))
+		return nil, err
 	}
 	return map[string]any{"item": item}, nil
 }
 
-// Update changes selected fields of one item (update.sh).
+// Update changes selected fields of one item.
 func (o Ops) Update(f Flags) (map[string]any, error) {
-	if err := f.Need("phase", "branch", "id"); err != nil {
-		return nil, err
-	}
-	if err := CheckName("phase", f.Get("phase")); err != nil {
-		return nil, err
-	}
-	if err := CheckName("branch", f.Get("branch")); err != nil {
-		return nil, err
-	}
-	if err := CheckLocalID(f.Get("id")); err != nil {
+	sel, err := parseSelector(f, false)
+	if err != nil {
 		return nil, err
 	}
 	if f.Has("title") && f.Get("title") == "" {
 		return nil, usageErr("--title must not be empty")
+	}
+	if f.Has("file-name") {
+		if err := CheckFileName(f.Get("file-name")); err != nil {
+			return nil, err
+		}
 	}
 	if f.Has("state") {
 		if err := CheckState(f.Get("state")); err != nil {
@@ -216,7 +302,7 @@ func (o Ops) Update(f Flags) (map[string]any, error) {
 			return nil, err
 		}
 	}
-	fieldFlags := []string{"slug", "title", "state", "kind", "ask-to", "due", "origin", "decision",
+	fieldFlags := []string{"file-name", "slug", "title", "state", "kind", "ask-to", "due", "origin", "decision",
 		"problem", "current-handling", "options", "questions", "after-decision", "history", "state-date"}
 	changed := 0
 	for _, n := range fieldFlags {
@@ -239,14 +325,20 @@ func (o Ops) Update(f Flags) (map[string]any, error) {
 		return nil, err
 	}
 	defer s.Close()
-	it, ok, err := s.GetByKey(f.Get("phase"), f.Get("branch"), f.Get("id"))
+	it, err := sel.find(s)
 	if err != nil {
-		return nil, bizErr("database error: %v", err)
-	}
-	if !ok {
-		return nil, bizErr("item not found: %s/%s/%s", f.Get("phase"), f.Get("branch"), f.Get("id"))
+		return nil, err
 	}
 
+	if f.Has("file-name") && f.Get("file-name") != it.FileName {
+		// A change of letter case only selects the same item, which is allowed.
+		if other, taken, err := s.GetByFileName(f.Get("file-name")); err != nil {
+			return nil, bizErr("database error: %v", err)
+		} else if taken && !strings.EqualFold(other.UUID, it.UUID) {
+			return nil, fileNameConflictErr(f.Get("file-name"), other)
+		}
+		it.FileName = f.Get("file-name")
+	}
 	setStr := func(flag string, dst *string) {
 		if f.Has(flag) {
 			*dst = f.Get(flag)
@@ -282,27 +374,27 @@ func (o Ops) Update(f Flags) (map[string]any, error) {
 	}
 	it.UpdatedAt = o.P.Today
 	if err := s.Update(it); err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			if other, taken, gerr := s.GetByFileName(it.FileName); gerr == nil && taken && !strings.EqualFold(other.UUID, it.UUID) {
+				return nil, fileNameConflictErr(it.FileName, other)
+			}
+		}
 		return nil, bizErr("database error: %v", err)
 	}
-	got, _, err := s.GetByKey(it.Phase, it.Branch, it.LocalID)
+	got, _, err := s.GetByUUID(it.UUID)
 	if err != nil {
 		return nil, bizErr("database error: %v", err)
 	}
 	return map[string]any{"item": got}, nil
 }
 
-// Resolve closes an item as settled or withdrawn (resolve.sh).
+// Resolve closes an item as settled or withdrawn.
 func (o Ops) Resolve(f Flags) (map[string]any, error) {
-	if err := f.Need("phase", "branch", "id", "state"); err != nil {
+	if err := f.Need("state"); err != nil {
 		return nil, err
 	}
-	if err := CheckName("phase", f.Get("phase")); err != nil {
-		return nil, err
-	}
-	if err := CheckName("branch", f.Get("branch")); err != nil {
-		return nil, err
-	}
-	if err := CheckLocalID(f.Get("id")); err != nil {
+	sel, err := parseSelector(f, false)
+	if err != nil {
 		return nil, err
 	}
 	if st := f.Get("state"); st != StateSettled && st != StateWithdrawn {
@@ -313,12 +405,9 @@ func (o Ops) Resolve(f Flags) (map[string]any, error) {
 		return nil, err
 	}
 	defer s.Close()
-	it, ok, err := s.GetByKey(f.Get("phase"), f.Get("branch"), f.Get("id"))
+	it, err := sel.find(s)
 	if err != nil {
-		return nil, bizErr("database error: %v", err)
-	}
-	if !ok {
-		return nil, bizErr("item not found: %s/%s/%s", f.Get("phase"), f.Get("branch"), f.Get("id"))
+		return nil, err
 	}
 	it.State = f.Get("state")
 	it.StateDate = StrPtr(o.P.Today)
@@ -329,7 +418,7 @@ func (o Ops) Resolve(f Flags) (map[string]any, error) {
 	if err := s.Update(it); err != nil {
 		return nil, bizErr("database error: %v", err)
 	}
-	got, _, err := s.GetByKey(it.Phase, it.Branch, it.LocalID)
+	got, _, err := s.GetByUUID(it.UUID)
 	if err != nil {
 		return nil, bizErr("database error: %v", err)
 	}
@@ -407,8 +496,9 @@ func (o Ops) ImportMD(paths []string) (map[string]any, error) {
 	return map[string]any{"imported": res.Imported, "files": res.Files, "warnings": res.Warnings, "keys": res.Keys}, nil
 }
 
-// MigrateUUIDs assigns a uuid to items without a valid one in a JSON array
-// file and drops the legacy logical_uuid member (bl_json migrate-uuids).
+// MigrateUUIDs assigns a uuid to records without a valid one in a JSON array
+// file, drops the legacy logical_uuid member and the table primary key local_id,
+// and gives records without a file_name their uuid as file_name.
 func (o Ops) MigrateUUIDs(f Flags) (map[string]any, error) {
 	if err := f.Need("in"); err != nil {
 		return nil, err
@@ -430,7 +520,7 @@ func (o Ops) MigrateUUIDs(f Flags) (map[string]any, error) {
 		return nil, err
 	}
 	assigned, removed := 0, 0
-	items := make([]Item, 0, len(maps))
+	recs := make([]Record, 0, len(maps))
 	for _, m := range maps {
 		if cur, ok := m["uuid"].(string); !ok || !ValidUUID(cur) {
 			m["uuid"] = NewUUID()
@@ -440,14 +530,14 @@ func (o Ops) MigrateUUIDs(f Flags) (map[string]any, error) {
 			delete(m, "logical_uuid")
 			removed++
 		}
-		it, err := NormItem(m)
+		r, err := NormRecord(m)
 		if err != nil {
 			return nil, bizErr("%s: %v", in, err)
 		}
-		items = append(items, it)
+		recs = append(recs, r)
 	}
-	if err := WriteItems(out, items); err != nil {
+	if err := WriteRecords(out, recs); err != nil {
 		return nil, err
 	}
-	return map[string]any{"count": len(items), "assigned": assigned, "logical_uuid_removed": removed, "out": out}, nil
+	return map[string]any{"count": len(recs), "assigned": assigned, "logical_uuid_removed": removed, "out": out}, nil
 }

@@ -1,6 +1,8 @@
 -- Backlog knowledge DB (SQLite cache). Applied by backlog.Open.
--- uuid: RFC 4122 string issued once at create time; NOT the PRIMARY KEY.
--- Table PK remains (phase, branch, local_id). Restore may reassign local_id; uuid is the durable identity.
+-- The table primary key (phase, branch, local_id) is a position inside THIS database only.
+-- It is never written to corpus files, dump or data/items.json; restore assigns local_id again.
+-- uuid is the identity of a record (corpus file, dump, merge). file_name is the
+-- human-readable corpus file name (items/<file_name>.json), unique ignoring case.
 CREATE TABLE IF NOT EXISTS items (
   phase TEXT NOT NULL,
   branch TEXT NOT NULL,
@@ -23,6 +25,8 @@ CREATE TABLE IF NOT EXISTS items (
   created_at TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT '',
   uuid TEXT NOT NULL,
+  file_name TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (phase, branch, local_id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS items_uuid ON items(uuid);
+CREATE UNIQUE INDEX IF NOT EXISTS items_file_name ON items(file_name COLLATE NOCASE);

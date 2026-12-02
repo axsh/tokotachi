@@ -7,9 +7,10 @@ import (
 	"github.com/axsh/tokotachi/features/tt/internal/kdb/jsonout"
 )
 
-// ErrMergeConflict is returned by Merge when the same logical key carries
-// different content on both sides. The CLI absorbs it (exit 0, restored=false).
-var ErrMergeConflict = errors.New("merge conflict: same logical key with different content")
+// ErrMergeConflict is returned by Merge when the same uuid carries different
+// content on both sides, or when different uuids share a file_name. The CLI
+// absorbs it (exit 0, restored=false).
+var ErrMergeConflict = errors.New("merge conflict: same uuid with different content, or duplicate file_name")
 
 // OpError is a failure that maps to a process exit code and a JSON body.
 type OpError struct {

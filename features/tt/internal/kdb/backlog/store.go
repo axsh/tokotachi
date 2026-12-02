@@ -23,8 +23,8 @@ type Store struct {
 	path string
 }
 
-// Open opens (creating if needed) the SQLite cache at dbPath and applies the
-// embedded schema.
+// Open opens (creating if needed) the SQLite cache at dbPath, migrates an older
+// database (adds file_name) and applies the embedded schema.
 func Open(dbPath string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		return nil, bizErr("create database directory: %v", err)
@@ -39,11 +39,60 @@ func Open(dbPath string) (*Store, error) {
 		db.Close()
 		return nil, bizErr("configure database: %v", err)
 	}
+	// The migration runs first: the unique file_name index of schema.sql needs the column.
+	if err := migrateSchema(db); err != nil {
+		db.Close()
+		return nil, bizErr("failed to migrate the database: %v", err)
+	}
 	if _, err := db.Exec(schemaSQL); err != nil {
 		db.Close()
 		return nil, bizErr("failed to apply schema.sql: %v", err)
 	}
 	return &Store{db: db, path: dbPath}, nil
+}
+
+// migrateSchema upgrades a database created before file_name existed: it adds the
+// column and gives every old row its uuid as file_name. A new database (no items
+// table yet) and an already migrated one are left alone.
+func migrateSchema(db *sql.DB) error {
+	rows, err := db.Query("PRAGMA table_info(items)")
+	if err != nil {
+		return err
+	}
+	tableExists, hasFileName := false, false
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, typ string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		tableExists = true
+		if name == "file_name" {
+			hasFileName = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if !tableExists || hasFileName {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	if _, err := tx.Exec("ALTER TABLE items ADD COLUMN file_name TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE items SET file_name = uuid WHERE file_name = ''"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Path returns the database file path.
@@ -56,6 +105,19 @@ var (
 	colList      = strings.Join(Columns, ", ")
 	placeholders = strings.TrimSuffix(strings.Repeat("?, ", len(Columns)), ", ")
 )
+
+// itemValues returns column values in Columns order (state_date as "" when nil).
+func itemValues(it Item) []string {
+	sd := ""
+	if it.StateDate != nil {
+		sd = *it.StateDate
+	}
+	return []string{
+		it.Phase, it.Branch, it.LocalID, it.Slug, it.Title, it.State, sd, it.Kind,
+		it.AskTo, it.Due, it.Origin, it.Decision, it.Problem, it.CurrentHandling, it.Options,
+		it.Questions, it.AfterDecision, it.History, it.CreatedAt, it.UpdatedAt, it.UUID, it.FileName,
+	}
+}
 
 func itemArgs(it Item) []any {
 	vals := itemValues(it)
@@ -76,7 +138,8 @@ func scanItem(r rowScanner) (Item, error) {
 	var stateDate sql.NullString
 	err := r.Scan(&it.Phase, &it.Branch, &it.LocalID, &it.Slug, &it.Title, &it.State, &stateDate,
 		&it.Kind, &it.AskTo, &it.Due, &it.Origin, &it.Decision, &it.Problem, &it.CurrentHandling,
-		&it.Options, &it.Questions, &it.AfterDecision, &it.History, &it.CreatedAt, &it.UpdatedAt, &it.UUID)
+		&it.Options, &it.Questions, &it.AfterDecision, &it.History, &it.CreatedAt, &it.UpdatedAt, &it.UUID,
+		&it.FileName)
 	if err != nil {
 		return Item{}, err
 	}
@@ -142,9 +205,21 @@ func (s *Store) GetByUUID(uuid string) (Item, bool, error) {
 	return it, err == nil, err
 }
 
-// ListAll returns every item ordered by phase, branch, local_id.
+// GetByFileName returns the item whose file_name equals name ignoring case, if any.
+func (s *Store) GetByFileName(name string) (Item, bool, error) {
+	row := s.db.QueryRow("SELECT "+colList+" FROM items WHERE file_name = ? COLLATE NOCASE", name)
+	it, err := scanItem(row)
+	if err == sql.ErrNoRows {
+		return Item{}, false, nil
+	}
+	return it, err == nil, err
+}
+
+// ListAll returns every item in display order: created_at, then file_name
+// (ignoring case), then uuid.
 func (s *Store) ListAll() ([]Item, error) {
-	rows, err := s.db.Query("SELECT " + colList + " FROM items ORDER BY phase, branch, local_id")
+	rows, err := s.db.Query("SELECT " + colList +
+		" FROM items ORDER BY created_at, file_name COLLATE NOCASE, LOWER(uuid)")
 	if err != nil {
 		return nil, err
 	}
@@ -185,6 +260,12 @@ func (s *Store) ReplaceAll(items []Item) error {
 	return s.inTx(true, items)
 }
 
+// ReplaceRecords replaces every row with recs. The table primary key is not part
+// of a record, so local_id is assigned here (AssignLocalIDs).
+func (s *Store) ReplaceRecords(recs []Record) error {
+	return s.ReplaceAll(AssignLocalIDs(recs))
+}
+
 // UpsertAll inserts or replaces items in one transaction.
 func (s *Store) UpsertAll(items []Item) error {
 	return s.inTx(false, items)
@@ -218,13 +299,13 @@ func (s *Store) inTx(deleteFirst bool, items []Item) error {
 	return tx.Commit()
 }
 
-// DumpJSON writes all items as one compact JSON array line to path.
+// DumpJSON writes all records (without local_id) as one compact JSON array line to path.
 func (s *Store) DumpJSON(path string) (int, error) {
 	items, err := s.ListAll()
 	if err != nil {
 		return 0, err
 	}
-	data, err := CompactArrayBytes(items)
+	data, err := CompactRecordArrayBytes(RecordsOf(items))
 	if err != nil {
 		return 0, err
 	}

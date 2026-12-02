@@ -9,7 +9,7 @@ import (
 
 // ListOptions are the post-query filters of `list` (bl_json list-filter).
 type ListOptions struct {
-	Match  string // case-insensitive regexp over title, problem and slug
+	Match  string // case-insensitive regexp over title, problem, slug and file_name
 	Sort   string // one of SortKeys, or ""
 	Order  string // asc (default) or desc
 	Limit  string // "" or "null" means unlimited; else integer >= 1
@@ -34,7 +34,8 @@ func ListFilter(items []Item, o ListOptions) (ListPage, error) {
 		}
 		kept := make([]Item, 0, len(items))
 		for _, it := range items {
-			if rx.MatchString(it.Title) || rx.MatchString(it.Problem) || rx.MatchString(it.Slug) {
+			if rx.MatchString(it.Title) || rx.MatchString(it.Problem) || rx.MatchString(it.Slug) ||
+				rx.MatchString(it.FileName) {
 				kept = append(kept, it)
 			}
 		}
@@ -67,9 +68,10 @@ func ListFilter(items []Item, o ListOptions) (ListPage, error) {
 		offset = n
 	}
 
+	// The default order is the date order; a key sort is stable on top of it.
 	items = SortItems(items)
 	switch {
-	case o.Sort != "" && o.Sort != "local_id":
+	case o.Sort != "":
 		desc := order == "desc"
 		sort.SliceStable(items, func(i, j int) bool {
 			a, b := sortField(items[i], o.Sort), sortField(items[j], o.Sort)
@@ -105,8 +107,11 @@ func sortField(it Item, key string) string {
 		return it.State
 	case "title":
 		return it.Title
+	case "file_name":
+		return strings.ToLower(it.FileName)
 	}
-	return it.LocalID
+	// local_id: the table position (phase, branch, local_id).
+	return it.Phase + "\x00" + it.Branch + "\x00" + it.LocalID
 }
 
 func parseNonNegInt(label, value string, minimum int) (int, error) {

@@ -66,6 +66,7 @@ func TestParseMarkdownItem_Fields(t *testing.T) {
 	assert.Equal(t, "2026-05-01", it.CreatedAt)
 	assert.Equal(t, "2026-05-02", it.UpdatedAt)
 	assert.True(t, ValidUUID(it.UUID))
+	assert.Equal(t, it.UUID, it.FileName, "an imported item has no file name, so its uuid is used")
 	assert.Contains(t, warnings, "000-foundation/main/012: unknown header key ignored: 謎のキー")
 	assert.Contains(t, warnings, "000-foundation/main/012: unknown section '追加メモ' appended to problem")
 }
@@ -107,6 +108,10 @@ func TestOps_ImportMD(t *testing.T) {
 	got, err := o.Get(flagsOf(t, GetFlags, "--phase", "000-foundation", "--branch", "main", "--id", "012"))
 	require.NoError(t, err)
 	assert.Equal(t, "RLS の扱い", got["item"].(Item).Title)
+	imported := got["item"].(Item)
+	byUUID, err := o.Get(flagsOf(t, GetFlags, "--uuid", imported.UUID))
+	require.NoError(t, err)
+	assert.Equal(t, imported.UUID, byUUID["item"].(Item).FileName, "file_name is the uuid after import-md")
 
 	// Re-import replaces the row (INSERT OR REPLACE).
 	_, err = o.ImportMD([]string{filepath.Join(dir, "012-Rls.md")})

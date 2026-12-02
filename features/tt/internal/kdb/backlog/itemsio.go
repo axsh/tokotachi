@@ -14,22 +14,44 @@ import (
 // utf8BOM is stripped from every JSON file read (Python "utf-8-sig").
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
-// ParseItems decodes a JSON array of item objects. Empty input yields no items.
-// source is used in error messages only.
-func ParseItems(raw []byte, source string) ([]Item, error) {
+// ParseRecords decodes a JSON array of record objects. Empty input yields no
+// records; a "local_id" member is ignored. source is used in error messages only.
+func ParseRecords(raw []byte, source string) ([]Record, error) {
 	objs, err := parseRawObjects(raw, source)
 	if err != nil {
 		return nil, err
 	}
-	items := make([]Item, 0, len(objs))
+	recs := make([]Record, 0, len(objs))
 	for _, m := range objs {
-		it, err := NormItem(m)
+		r, err := NormRecord(m)
 		if err != nil {
 			return nil, bizErr("%s: %v", source, err)
 		}
-		items = append(items, it)
+		recs = append(recs, r)
 	}
-	return items, nil
+	return recs, nil
+}
+
+// ParseRecordObject decodes exactly one JSON object (numbers kept as json.Number).
+func ParseRecordObject(raw []byte, source string) (map[string]any, error) {
+	raw = bytes.TrimSpace(bytes.TrimPrefix(raw, utf8BOM))
+	if len(raw) == 0 {
+		return nil, bizErr("%s must contain a single JSON object", source)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var data any
+	if err := dec.Decode(&data); err != nil {
+		return nil, bizErr("invalid JSON in %s: %v", source, err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, bizErr("invalid JSON in %s: trailing data after top-level value", source)
+	}
+	m, ok := data.(map[string]any)
+	if !ok {
+		return nil, bizErr("%s must contain a single JSON object", source)
+	}
+	return m, nil
 }
 
 // readRawInput reads a file ("-" for stdin) without interpreting it.
@@ -79,9 +101,9 @@ func parseRawObjects(raw []byte, source string) ([]map[string]any, error) {
 	return objs, nil
 }
 
-// ReadItems reads a JSON array file. A missing or empty file yields no items;
-// path "-" reads stdin.
-func ReadItems(path string) ([]Item, error) {
+// ReadRecords reads a JSON array file. A missing or empty file yields no
+// records; path "-" reads stdin.
+func ReadRecords(path string) ([]Record, error) {
 	var raw []byte
 	var err error
 	if path == "-" {
@@ -89,19 +111,19 @@ func ReadItems(path string) ([]Item, error) {
 	} else {
 		raw, err = os.ReadFile(path)
 		if os.IsNotExist(err) {
-			return []Item{}, nil
+			return []Record{}, nil
 		}
 	}
 	if err != nil {
 		return nil, bizErr("read %s: %v", path, err)
 	}
-	return ParseItems(raw, path)
+	return ParseRecords(raw, path)
 }
 
-// WriteItems writes items in the canonical pretty-printed form, creating
-// parent directories as needed.
-func WriteItems(path string, items []Item) error {
-	return writeFileBytes(path, CanonicalArrayBytes(items))
+// WriteRecords writes records in the canonical pretty-printed array form,
+// creating parent directories as needed.
+func WriteRecords(path string, recs []Record) error {
+	return writeFileBytes(path, CanonicalRecordArrayBytes(recs))
 }
 
 func writeFileBytes(path string, data []byte) error {
@@ -114,35 +136,29 @@ func writeFileBytes(path string, data []byte) error {
 	return nil
 }
 
-// CanonicalArrayBytes renders items exactly like Python
-// json.dumps(items, ensure_ascii=False, indent=2) + "\n" (UTF-8). The byte
-// form is hashed into the corpus content_hash, so it must stay stable.
-func CanonicalArrayBytes(items []Item) []byte {
+// CanonicalRecordBytes renders one record exactly like Python
+// json.dumps(record, ensure_ascii=False, indent=2) + "\n" (UTF-8). The bytes are
+// the content of a corpus file and are hashed into the content hash, so the form
+// must stay stable.
+func CanonicalRecordBytes(r Record) []byte {
 	var b strings.Builder
-	if len(items) == 0 {
+	writeRecordObject(&b, r, "")
+	b.WriteString("\n")
+	return []byte(b.String())
+}
+
+// CanonicalRecordArrayBytes renders records as an array in the same style
+// ("[]\n" when empty).
+func CanonicalRecordArrayBytes(recs []Record) []byte {
+	var b strings.Builder
+	if len(recs) == 0 {
 		b.WriteString("[]\n")
 		return []byte(b.String())
 	}
 	b.WriteString("[\n")
-	for i, it := range items {
-		b.WriteString("  {\n")
-		vals := itemValues(it)
-		for j, col := range Columns {
-			b.WriteString("    ")
-			writePyString(&b, col)
-			b.WriteString(": ")
-			if col == "state_date" && it.StateDate == nil {
-				b.WriteString("null")
-			} else {
-				writePyString(&b, vals[j])
-			}
-			if j < len(Columns)-1 {
-				b.WriteString(",")
-			}
-			b.WriteString("\n")
-		}
-		b.WriteString("  }")
-		if i < len(items)-1 {
+	for i, r := range recs {
+		writeRecordObject(&b, r, "  ")
+		if i < len(recs)-1 {
 			b.WriteString(",")
 		}
 		b.WriteString("\n")
@@ -151,30 +167,52 @@ func CanonicalArrayBytes(items []Item) []byte {
 	return []byte(b.String())
 }
 
-// CompactArrayBytes renders items as one compact JSON line (dump format).
-func CompactArrayBytes(items []Item) ([]byte, error) {
-	if items == nil {
-		items = []Item{}
+// writeRecordObject writes one record as an indented JSON object. base is the
+// indentation of the braces; members are indented by two more spaces.
+func writeRecordObject(b *strings.Builder, r Record, base string) {
+	vals := recordValues(r)
+	b.WriteString(base + "{\n")
+	for j, col := range RecordColumns {
+		b.WriteString(base + "  ")
+		writePyString(b, col)
+		b.WriteString(": ")
+		if col == "state_date" && r.StateDate == nil {
+			b.WriteString("null")
+		} else {
+			writePyString(b, vals[j])
+		}
+		if j < len(RecordColumns)-1 {
+			b.WriteString(",")
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString(base + "}")
+}
+
+// CompactRecordArrayBytes renders records as one compact JSON line (dump format).
+func CompactRecordArrayBytes(recs []Record) ([]byte, error) {
+	if recs == nil {
+		recs = []Record{}
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(items); err != nil {
+	if err := enc.Encode(recs); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
 }
 
-// itemValues returns column values in Columns order (state_date as "" when nil).
-func itemValues(it Item) []string {
+// recordValues returns column values in RecordColumns order (state_date as "" when nil).
+func recordValues(r Record) []string {
 	sd := ""
-	if it.StateDate != nil {
-		sd = *it.StateDate
+	if r.StateDate != nil {
+		sd = *r.StateDate
 	}
 	return []string{
-		it.Phase, it.Branch, it.LocalID, it.Slug, it.Title, it.State, sd, it.Kind,
-		it.AskTo, it.Due, it.Origin, it.Decision, it.Problem, it.CurrentHandling, it.Options,
-		it.Questions, it.AfterDecision, it.History, it.CreatedAt, it.UpdatedAt, it.UUID,
+		r.Phase, r.Branch, r.FileName, r.Slug, r.Title, r.State, sd, r.Kind,
+		r.AskTo, r.Due, r.Origin, r.Decision, r.Problem, r.CurrentHandling, r.Options,
+		r.Questions, r.AfterDecision, r.History, r.CreatedAt, r.UpdatedAt, r.UUID,
 	}
 }
 

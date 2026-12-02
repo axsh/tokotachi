@@ -115,9 +115,10 @@ func ParseMarkdownItems(paths []string, today string) ([]Item, ImportResult, err
 		items = append(items, it)
 	}
 	keys := make([]string, 0, len(items))
-	for _, it := range SortItems(items) {
+	for _, it := range items {
 		keys = append(keys, KeyOf(it).String())
 	}
+	sort.Strings(keys) // phase/branch/local_id order; the position in the database
 	return items, ImportResult{Imported: len(items), Files: len(files), Warnings: warnings, Keys: keys}, nil
 }
 
@@ -141,7 +142,9 @@ func ParseMarkdownItem(relPath, text, today string, warnings *[]string) (Item, b
 	label := phase + "/" + branch + "/" + localID
 	hdr := parseHeader(headerLines, warnings, label)
 
-	it := Item{Phase: phase, Branch: branch, LocalID: localID, Slug: slug, Title: title, UUID: NewUUID()}
+	// An imported item has no file name yet, so its uuid is used (the legacy default).
+	id := NewUUID()
+	it := Item{Phase: phase, Branch: branch, LocalID: localID, Slug: slug, Title: title, UUID: id, FileName: id}
 
 	rawState := hdr["状態"]
 	state := ""

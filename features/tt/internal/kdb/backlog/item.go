@@ -2,8 +2,13 @@
 // SQLite cache, a JSON array pipeline (distill/dump/merge/pack/unpack/restore),
 // and the CRUD operations behind `tt kdb backlog <op>`.
 //
-// The algorithms mirror the former scripts/kdb-backlog/bl_json.py so that
-// corpora produced by either implementation have identical content hashes.
+// Three identifiers exist for one backlog record:
+//   - the table primary key (phase, branch, local_id) is a position inside one
+//     local database only; it is never written to corpus files, dumps or
+//     data/items.json, and restore assigns it again;
+//   - uuid is the identity of a record in files, dumps and merges;
+//   - file_name is the human-readable corpus file name (items/<file_name>.json),
+//     unique ignoring case.
 package backlog
 
 import (
@@ -14,9 +19,18 @@ import (
 	"strings"
 )
 
-// Columns is the column order of the items table (and of every JSON item).
+// Columns is the column order of the items table (DB view). file_name is last so
+// that "ALTER TABLE ... ADD COLUMN" on an old database keeps the same order.
 var Columns = []string{
 	"phase", "branch", "local_id", "slug", "title", "state", "state_date", "kind",
+	"ask_to", "due", "origin", "decision", "problem", "current_handling", "options",
+	"questions", "after_decision", "history", "created_at", "updated_at", "uuid", "file_name",
+}
+
+// RecordColumns is the key order of every stored or exchanged record (corpus file,
+// dump, data/items.json). It has no local_id: the table primary key is never saved.
+var RecordColumns = []string{
+	"phase", "branch", "file_name", "slug", "title", "state", "state_date", "kind",
 	"ask_to", "due", "origin", "decision", "problem", "current_handling", "options",
 	"questions", "after_decision", "history", "created_at", "updated_at", "uuid",
 }
@@ -28,13 +42,14 @@ var States = []string{"未確認", "確認中", "決着", "取り下げ"}
 var Kinds = []string{"仮の決定", "確認事項", "先送り"}
 
 // SortKeys are the keys accepted by list --sort.
-var SortKeys = []string{"local_id", "updated_at", "created_at", "state", "title"}
+var SortKeys = []string{"local_id", "updated_at", "created_at", "state", "title", "file_name"}
 
 const (
-	// ChunkSize is the number of items per corpus chunk file.
-	ChunkSize = 100
-	// FormatVersion is the corpus manifest format version.
-	FormatVersion = 1
+	// FormatVersion is the corpus manifest format version written by Pack
+	// (one file per record).
+	FormatVersion = 2
+	// LegacyFormatVersion is the chunked corpus format, which is read only.
+	LegacyFormatVersion = 1
 
 	// StateUnconfirmed is the default state of a new item.
 	StateUnconfirmed = "未確認"
@@ -51,7 +66,8 @@ var (
 	dateRE    = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 )
 
-// Item is one backlog record. Field order equals Columns.
+// Item is one backlog row as the database sees it. Field order equals Columns
+// (the JSON order of the CLI output).
 type Item struct {
 	Phase           string  `json:"phase"`
 	Branch          string  `json:"branch"`
@@ -74,26 +90,92 @@ type Item struct {
 	CreatedAt       string  `json:"created_at"`
 	UpdatedAt       string  `json:"updated_at"`
 	UUID            string  `json:"uuid"`
+	FileName        string  `json:"file_name"`
 }
 
-// Key is the logical key of an item.
+// Record is one backlog record as stored in the corpus and exchanged by
+// dump, merge, pack, unpack and restore. Its identity is the UUID. It has no
+// local_id: the table primary key is never saved.
+type Record struct {
+	Phase           string  `json:"phase"`
+	Branch          string  `json:"branch"`
+	FileName        string  `json:"file_name"`
+	Slug            string  `json:"slug"`
+	Title           string  `json:"title"`
+	State           string  `json:"state"`
+	StateDate       *string `json:"state_date"` // nil (JSON null) differs from ""
+	Kind            string  `json:"kind"`
+	AskTo           string  `json:"ask_to"`
+	Due             string  `json:"due"`
+	Origin          string  `json:"origin"`
+	Decision        string  `json:"decision"`
+	Problem         string  `json:"problem"`
+	CurrentHandling string  `json:"current_handling"`
+	Options         string  `json:"options"`
+	Questions       string  `json:"questions"`
+	AfterDecision   string  `json:"after_decision"`
+	History         string  `json:"history"`
+	CreatedAt       string  `json:"created_at"`
+	UpdatedAt       string  `json:"updated_at"`
+	UUID            string  `json:"uuid"`
+}
+
+// Key is the table primary key of an item (a position in one local database).
 type Key struct{ Phase, Branch, LocalID string }
 
 // String renders the key as phase/branch/local_id.
 func (k Key) String() string { return k.Phase + "/" + k.Branch + "/" + k.LocalID }
 
-// KeyOf returns the logical key of an item.
+// KeyOf returns the table primary key of an item.
 func KeyOf(it Item) Key { return Key{it.Phase, it.Branch, it.LocalID} }
 
 // StrPtr returns a pointer to s.
 func StrPtr(s string) *string { return &s }
 
-// Equal reports whether two items hold identical column values.
-func (it Item) Equal(o Item) bool {
-	if (it.StateDate == nil) != (o.StateDate == nil) {
+// Record returns the storable view of the item (without local_id).
+func (it Item) Record() Record {
+	return Record{
+		Phase: it.Phase, Branch: it.Branch, FileName: it.FileName, Slug: it.Slug, Title: it.Title,
+		State: it.State, StateDate: it.StateDate, Kind: it.Kind, AskTo: it.AskTo, Due: it.Due,
+		Origin: it.Origin, Decision: it.Decision, Problem: it.Problem, CurrentHandling: it.CurrentHandling,
+		Options: it.Options, Questions: it.Questions, AfterDecision: it.AfterDecision, History: it.History,
+		CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt, UUID: it.UUID,
+	}
+}
+
+// ToItem returns the database view of the record with the given table position.
+func (r Record) ToItem(localID string) Item {
+	return Item{
+		Phase: r.Phase, Branch: r.Branch, LocalID: localID, Slug: r.Slug, Title: r.Title,
+		State: r.State, StateDate: r.StateDate, Kind: r.Kind, AskTo: r.AskTo, Due: r.Due,
+		Origin: r.Origin, Decision: r.Decision, Problem: r.Problem, CurrentHandling: r.CurrentHandling,
+		Options: r.Options, Questions: r.Questions, AfterDecision: r.AfterDecision, History: r.History,
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, UUID: r.UUID, FileName: r.FileName,
+	}
+}
+
+// RecordsOf returns the storable view of every item.
+func RecordsOf(items []Item) []Record {
+	out := make([]Record, 0, len(items))
+	for _, it := range items {
+		out = append(out, it.Record())
+	}
+	return out
+}
+
+// Equal reports whether two records hold identical column values.
+func (r Record) Equal(o Record) bool {
+	if !sameStateDate(r.StateDate, o.StateDate) {
 		return false
 	}
-	if it.StateDate != nil && *it.StateDate != *o.StateDate {
+	a, b := r, o
+	a.StateDate, b.StateDate = nil, nil
+	return a == b
+}
+
+// Equal reports whether two items hold identical column values.
+func (it Item) Equal(o Item) bool {
+	if !sameStateDate(it.StateDate, o.StateDate) {
 		return false
 	}
 	a, b := it, o
@@ -101,20 +183,29 @@ func (it Item) Equal(o Item) bool {
 	return a == b
 }
 
-// NormItem builds an Item from a decoded JSON object (bl_json.norm_item).
-// Missing or null columns become "" (state defaults to 未確認, state_date to
-// nil); scalar values are stringified; nested arrays/objects are rejected.
-func NormItem(m map[string]any) (Item, error) {
-	vals := make(map[string]string, len(Columns))
+// sameStateDate compares state_date values; nil (null) differs from "".
+func sameStateDate(a, b *string) bool {
+	if (a == nil) != (b == nil) {
+		return false
+	}
+	return a == nil || *a == *b
+}
+
+// NormRecord builds a Record from a decoded JSON object. "local_id" and unknown
+// keys are ignored. Missing or null columns become "" (state defaults to 未確認,
+// state_date to nil); scalar values are stringified; nested arrays/objects are
+// rejected. file_name defaults to the uuid when it is missing, null or empty.
+func NormRecord(m map[string]any) (Record, error) {
+	vals := make(map[string]string, len(RecordColumns))
 	var stateDate *string
-	for _, col := range Columns {
+	for _, col := range RecordColumns {
 		raw, present := m[col]
 		if raw != nil {
 			if _, bad := raw.([]any); bad {
-				return Item{}, fmt.Errorf("column %q must be a scalar value", col)
+				return Record{}, fmt.Errorf("column %q must be a scalar value", col)
 			}
 			if _, bad := raw.(map[string]any); bad {
-				return Item{}, fmt.Errorf("column %q must be a scalar value", col)
+				return Record{}, fmt.Errorf("column %q must be a scalar value", col)
 			}
 		}
 		s := scalarString(raw)
@@ -128,13 +219,14 @@ func NormItem(m map[string]any) (Item, error) {
 			if !present || raw == nil {
 				s = StateUnconfirmed
 			}
-			vals[col] = s
-		default:
-			vals[col] = s
 		}
+		vals[col] = s
 	}
-	return Item{
-		Phase: vals["phase"], Branch: vals["branch"], LocalID: vals["local_id"],
+	if vals["file_name"] == "" {
+		vals["file_name"] = vals["uuid"]
+	}
+	return Record{
+		Phase: vals["phase"], Branch: vals["branch"], FileName: vals["file_name"],
 		Slug: vals["slug"], Title: vals["title"], State: vals["state"], StateDate: stateDate,
 		Kind: vals["kind"], AskTo: vals["ask_to"], Due: vals["due"], Origin: vals["origin"],
 		Decision: vals["decision"], Problem: vals["problem"], CurrentHandling: vals["current_handling"],
@@ -163,22 +255,74 @@ func scalarString(v any) string {
 	}
 }
 
-// SortItems returns items sorted by (phase, branch, local_id); stable.
-func SortItems(items []Item) []Item {
-	out := make([]Item, len(items))
-	copy(out, items)
-	sort.SliceStable(out, func(i, j int) bool { return keyLess(KeyOf(out[i]), KeyOf(out[j])) })
+// orderKey is the sort key of a record: created_at, lower-cased file_name, lower-cased uuid.
+type orderKey struct{ created, name, uuid string }
+
+func orderKeyOf(createdAt, fileName, uuid string) orderKey {
+	return orderKey{createdAt, strings.ToLower(fileName), strings.ToLower(uuid)}
+}
+
+func (a orderKey) less(b orderKey) bool {
+	if a.created != b.created {
+		return a.created < b.created
+	}
+	if a.name != b.name {
+		return a.name < b.name
+	}
+	return a.uuid < b.uuid
+}
+
+// SortRecords returns a copy of recs ordered by created_at, then lower-cased
+// file_name, then lower-cased uuid (the display and storage order).
+func SortRecords(recs []Record) []Record {
+	out := make([]Record, len(recs))
+	copy(out, recs)
+	sort.SliceStable(out, func(i, j int) bool {
+		return orderKeyOf(out[i].CreatedAt, out[i].FileName, out[i].UUID).
+			less(orderKeyOf(out[j].CreatedAt, out[j].FileName, out[j].UUID))
+	})
 	return out
 }
 
-func keyLess(a, b Key) bool {
-	if a.Phase != b.Phase {
-		return a.Phase < b.Phase
+// SortItems returns a copy of items in the same order as SortRecords.
+func SortItems(items []Item) []Item {
+	out := make([]Item, len(items))
+	copy(out, items)
+	sort.SliceStable(out, func(i, j int) bool {
+		return orderKeyOf(out[i].CreatedAt, out[i].FileName, out[i].UUID).
+			less(orderKeyOf(out[j].CreatedAt, out[j].FileName, out[j].UUID))
+	})
+	return out
+}
+
+// AssignLocalIDs gives every record a table primary key. Records are grouped by
+// (phase, branch); inside a group they are ordered by created_at, then lower-cased
+// uuid, and numbered "000", "001", ... The result is ordered by (phase, branch)
+// and then by the assigned number, whatever the order of the input.
+func AssignLocalIDs(recs []Record) []Item {
+	sorted := make([]Record, len(recs))
+	copy(sorted, recs)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		a, b := sorted[i], sorted[j]
+		if a.Phase != b.Phase {
+			return a.Phase < b.Phase
+		}
+		if a.Branch != b.Branch {
+			return a.Branch < b.Branch
+		}
+		if a.CreatedAt != b.CreatedAt {
+			return a.CreatedAt < b.CreatedAt
+		}
+		return strings.ToLower(a.UUID) < strings.ToLower(b.UUID)
+	})
+	items := make([]Item, 0, len(sorted))
+	next := map[[2]string]int{}
+	for _, r := range sorted {
+		group := [2]string{r.Phase, r.Branch}
+		items = append(items, r.ToItem(fmt.Sprintf("%03d", next[group])))
+		next[group]++
 	}
-	if a.Branch != b.Branch {
-		return a.Branch < b.Branch
-	}
-	return a.LocalID < b.LocalID
+	return items
 }
 
 // ValidState reports whether s is one of States.

@@ -5,7 +5,7 @@ import (
 	"os"
 )
 
-// DistillReport is the per-source report of distill (bl_json cmd_distill).
+// DistillReport is the per-source report of distill.
 type DistillReport struct {
 	Source    string    `json:"source"`
 	Items     int       `json:"items"`
@@ -24,14 +24,14 @@ type StatusReport struct {
 	Reasons    []string `json:"reasons"`
 }
 
-func distillItems(items []Item, label string) (DistillReport, []Item, int) {
-	collapsedItems, collapsed, conflicts := Collapse(items)
-	probs := FindProblems(collapsedItems)
-	for _, k := range conflicts {
-		probs = append(probs, Problem{Key: k.String(), Problem: "duplicate logical key with different content"})
+func distillRecords(recs []Record, label string) (DistillReport, []Record, int) {
+	collapsedRecs, collapsed, conflicts := Collapse(recs)
+	probs := FindProblems(collapsedRecs)
+	for _, u := range conflicts {
+		probs = append(probs, Problem{Key: u, Problem: "duplicate uuid with different content"})
 	}
-	return DistillReport{Source: label, Items: len(collapsedItems), Collapsed: collapsed, Problems: probs},
-		collapsedItems, collapsed
+	return DistillReport{Source: label, Items: len(collapsedRecs), Collapsed: collapsed, Problems: probs},
+		collapsedRecs, collapsed
 }
 
 // DistillResult runs distill and returns the reports. problems is true when
@@ -46,18 +46,18 @@ func (o Ops) DistillResult() (db DistillReport, data *DistillReport, problems bo
 	if err != nil {
 		return db, nil, false, bizErr("database error: %v", err)
 	}
-	db, _, _ = distillItems(items, "database")
+	db, _, _ = distillRecords(RecordsOf(items), "database")
 	problems = len(db.Problems) > 0
 
 	if o.P.DataJSON != "" {
 		if _, statErr := os.Stat(o.P.DataJSON); statErr == nil {
-			dataItems, err := ReadItems(o.P.DataJSON)
+			dataRecs, err := ReadRecords(o.P.DataJSON)
 			if err != nil {
 				return db, nil, problems, err
 			}
-			rep, collapsedItems, collapsed := distillItems(dataItems, "data/items.json")
+			rep, collapsedRecs, collapsed := distillRecords(dataRecs, "data/items.json")
 			if len(rep.Problems) == 0 && collapsed > 0 {
-				if err := WriteItems(o.P.DataJSON, SortItems(collapsedItems)); err != nil {
+				if err := WriteRecords(o.P.DataJSON, SortRecords(collapsedRecs)); err != nil {
 					return db, nil, problems, err
 				}
 				rep.Rewritten = true
@@ -91,7 +91,7 @@ func (o Ops) Distill() (map[string]any, error) {
 	return map[string]any{"data": map[string]any{"db": db, "data_json": dataField}}, nil
 }
 
-// Dump exports the cache as one JSON array to the tmp directory (dump.sh).
+// Dump exports the cache as one JSON array of records to the tmp directory (dump.sh).
 func (o Ops) Dump() (map[string]any, error) {
 	s, err := o.openStore()
 	if err != nil {
@@ -161,11 +161,11 @@ func (o Ops) Pack() (map[string]any, error) {
 	if _, err := os.Stat(o.P.DataJSON); err != nil {
 		return nil, bizErr("data/items.json not found: %s (run merge or unpack first)", o.P.DataJSON)
 	}
-	items, err := ReadItems(o.P.DataJSON)
+	recs, err := ReadRecords(o.P.DataJSON)
 	if err != nil {
 		return nil, err
 	}
-	res, err := Pack(items, o.P.CorpusDir)
+	res, err := Pack(recs, o.P.CorpusDir)
 	if err != nil {
 		return nil, err
 	}
@@ -184,21 +184,25 @@ func (o Ops) Unpack() (map[string]any, error) {
 	return map[string]any{"data": res}, nil
 }
 
-// restoreInto replaces every row of s with the items of dataJSON.
+// restoreInto replaces every row of s with the records of dataJSON. The table
+// primary key is not stored, so ReplaceRecords assigns local_id again.
 func restoreInto(s *Store, dataJSON string) (int, error) {
-	items, err := ReadItems(dataJSON)
+	recs, err := ReadRecords(dataJSON)
 	if err != nil {
 		return 0, err
 	}
-	_, collapsed, conflicts := Collapse(items)
+	_, collapsed, conflicts := Collapse(recs)
 	if collapsed > 0 || len(conflicts) > 0 {
-		return 0, bizErrExtra(map[string]any{"conflicts": keyStrings(conflicts), "collapsed": collapsed},
-			"duplicate logical keys in %s; run distill first", dataJSON)
+		return 0, bizErrExtra(map[string]any{"conflicts": conflicts, "collapsed": collapsed},
+			"duplicate uuids in %s; run distill first", dataJSON)
 	}
-	if err := s.ReplaceAll(items); err != nil {
+	if err := CheckStorable(recs); err != nil {
+		return 0, err
+	}
+	if err := s.ReplaceRecords(recs); err != nil {
 		return 0, bizErr("database error: %v", err)
 	}
-	return len(items), nil
+	return len(recs), nil
 }
 
 // Restore rebuilds the cache from data/items.json (restore.sh).
@@ -222,6 +226,7 @@ func (o Ops) Restore() (map[string]any, error) {
 }
 
 // StatusReport computes the dirty state of the cache against the corpus and data/items.json.
+// All three hashes are computed from record contents (ContentHashOf).
 func (o Ops) StatusReport() (StatusReport, error) {
 	var rep StatusReport
 	s, err := o.openStore()
@@ -234,7 +239,7 @@ func (o Ops) StatusReport() (StatusReport, error) {
 		return rep, bizErr("database error: %v", err)
 	}
 	rep.ItemCount = len(items)
-	rep.DBHash = ContentHashOf(items)
+	rep.DBHash = ContentHashOf(RecordsOf(items))
 	rep.Reasons = []string{}
 	manifest, err := LoadManifest(o.P.CorpusDir)
 	if err != nil {
@@ -243,18 +248,22 @@ func (o Ops) StatusReport() (StatusReport, error) {
 	if manifest == nil {
 		rep.Reasons = append(rep.Reasons, "corpus manifest missing")
 	} else {
-		rep.CorpusHash = manifest.ContentHash
+		_, corpusHash, err := ReadCorpus(o.P.CorpusDir)
+		if err != nil {
+			return rep, err
+		}
+		rep.CorpusHash = corpusHash
 		if rep.CorpusHash != rep.DBHash {
 			rep.Reasons = append(rep.Reasons, "db content differs from corpus")
 		}
 	}
 	if o.P.DataJSON != "" {
 		if _, statErr := os.Stat(o.P.DataJSON); statErr == nil {
-			dataItems, err := ReadItems(o.P.DataJSON)
+			dataRecs, err := ReadRecords(o.P.DataJSON)
 			if err != nil {
 				return rep, err
 			}
-			rep.DataHash = ContentHashOf(dataItems)
+			rep.DataHash = ContentHashOf(dataRecs)
 			if rep.DataHash != rep.DBHash {
 				rep.Reasons = append(rep.Reasons, "db content differs from data/items.json")
 			}

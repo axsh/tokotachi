@@ -5,26 +5,20 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
-	"time"
 )
 
-var chunkNameRE = regexp.MustCompile(`^chunk-\d{4}\.json$`)
+// manifestV2 is the whole content of manifest.json written by Pack. It never changes
+// while records are added or edited, so it cannot conflict in Git.
+const manifestV2 = "{\n  \"kdb\": \"backlog\",\n  \"format_version\": 2\n}\n"
 
-// Chunk is one corpus chunk file (relative path, bytes, sha256, item count).
-type Chunk struct {
-	Path  string
-	Data  []byte
-	SHA   string
-	Count int
-}
+var legacyChunkRE = regexp.MustCompile(`^chunk-\d{4}\.json$`)
 
-// ManifestChunk is a chunk entry of manifest.json.
+// ManifestChunk is a chunk entry of a format_version 1 manifest.json.
 type ManifestChunk struct {
 	Path   string `json:"path"`
 	Kind   string `json:"kind"`
@@ -32,20 +26,23 @@ type ManifestChunk struct {
 	SHA256 string `json:"sha256"`
 }
 
-// Manifest is the corpus manifest.json model.
+// Manifest is the corpus manifest.json model. Format 2 uses only KDB and
+// FormatVersion; format 1 (chunked, read only) uses every field.
 type Manifest struct {
 	KDB           string          `json:"kdb"`
 	FormatVersion int             `json:"format_version"`
-	ContentHash   string          `json:"content_hash"`
-	GeneratedAt   string          `json:"generated_at"`
-	ChunkSize     int             `json:"chunk_size"`
-	Chunks        []ManifestChunk `json:"chunks"`
+	ContentHash   string          `json:"content_hash,omitempty"`
+	GeneratedAt   string          `json:"generated_at,omitempty"`
+	ChunkSize     int             `json:"chunk_size,omitempty"`
+	Chunks        []ManifestChunk `json:"chunks,omitempty"`
 }
 
 // PackResult is the outcome of Pack.
 type PackResult struct {
 	ItemCount   int    `json:"item_count"`
-	ChunkCount  int    `json:"chunk_count"`
+	FileCount   int    `json:"file_count"`
+	Written     int    `json:"written"`
+	Removed     int    `json:"removed"`
 	ContentHash string `json:"content_hash"`
 	Corpus      string `json:"corpus"`
 }
@@ -63,45 +60,32 @@ func SHA256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SHA256LF hashes data with CRLF folded to LF so autocrlf checkouts still verify.
+// SHA256LF hashes data with CRLF folded to LF so autocrlf checkouts still verify
+// (used to verify legacy chunk files).
 func SHA256LF(data []byte) string {
 	return SHA256Hex(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
 }
 
-// BuildChunks sorts items, splits them into ChunkSize groups, and returns the
-// chunks plus the content hash (SHA-256 of the concatenated chunk sha hex
-// strings as ASCII).
-func BuildChunks(items []Item) ([]Chunk, string) {
-	sorted := SortItems(items)
-	var chunks []Chunk
-	var shas strings.Builder
-	for i := 0; i < len(sorted); i += ChunkSize {
-		end := i + ChunkSize
-		if end > len(sorted) {
-			end = len(sorted)
+// ContentHashOf returns the content hash of recs. It is computed, never stored:
+// records are ordered by lower-cased file_name (then uuid); each contributes
+// file_name + "\n" + SHA-256(canonical record bytes) + "\n"; the result is the
+// SHA-256 of the concatenation. local_id takes no part in it.
+func ContentHashOf(recs []Record) string {
+	sorted := make([]Record, len(recs))
+	copy(sorted, recs)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		a, b := FileNameKey(sorted[i].FileName), FileNameKey(sorted[j].FileName)
+		if a != b {
+			return a < b
 		}
-		part := sorted[i:end]
-		data := CanonicalArrayBytes(part)
-		c := Chunk{
-			Path:  fmt.Sprintf("items/chunk-%04d.json", i/ChunkSize),
-			Data:  data,
-			SHA:   SHA256LF(data),
-			Count: len(part),
-		}
-		chunks = append(chunks, c)
-		shas.WriteString(c.SHA)
+		return strings.ToLower(sorted[i].UUID) < strings.ToLower(sorted[j].UUID)
+	})
+	var b strings.Builder
+	for _, r := range sorted {
+		b.WriteString(r.FileName + "\n" + SHA256Hex(CanonicalRecordBytes(r)) + "\n")
 	}
-	return chunks, SHA256Hex([]byte(shas.String()))
+	return SHA256Hex([]byte(b.String()))
 }
-
-// ContentHashOf returns the corpus content hash of items.
-func ContentHashOf(items []Item) string {
-	_, h := BuildChunks(items)
-	return h
-}
-
-// NowRFC3339 returns the current UTC time as RFC 3339 (seconds precision).
-func NowRFC3339() string { return time.Now().UTC().Format("2006-01-02T15:04:05Z") }
 
 // LoadManifest reads corpus/manifest.json; (nil, nil) when it does not exist.
 func LoadManifest(corpusDir string) (*Manifest, error) {
@@ -119,108 +103,80 @@ func LoadManifest(corpusDir string) (*Manifest, error) {
 	return &m, nil
 }
 
-// manifestBytes renders the manifest like Python json.dumps(indent=2, ensure_ascii=False).
-func manifestBytes(m Manifest) []byte {
-	var b strings.Builder
-	b.WriteString("{\n")
-	field := func(name, jsonVal string, last bool) {
-		b.WriteString("  ")
-		writePyString(&b, name)
-		b.WriteString(": ")
-		b.WriteString(jsonVal)
-		if !last {
-			b.WriteString(",")
-		}
-		b.WriteString("\n")
+// writeIfChanged writes data to path unless the file already holds it (compared with
+// CRLF folded to LF, so a CRLF checkout is not rewritten). It reports whether it wrote.
+func writeIfChanged(path string, data []byte) (bool, error) {
+	if existing, err := os.ReadFile(path); err == nil &&
+		bytes.Equal(bytes.ReplaceAll(existing, []byte("\r\n"), []byte("\n")), data) {
+		return false, nil
 	}
-	quote := func(s string) string {
-		var sb strings.Builder
-		writePyString(&sb, s)
-		return sb.String()
+	if err := writeFileBytes(path, data); err != nil {
+		return false, err
 	}
-	field("kdb", quote(m.KDB), false)
-	field("format_version", fmt.Sprint(m.FormatVersion), false)
-	field("content_hash", quote(m.ContentHash), false)
-	field("generated_at", quote(m.GeneratedAt), false)
-	field("chunk_size", fmt.Sprint(m.ChunkSize), false)
-	if len(m.Chunks) == 0 {
-		field("chunks", "[]", true)
-	} else {
-		b.WriteString("  \"chunks\": [\n")
-		for i, c := range m.Chunks {
-			b.WriteString("    {\n")
-			b.WriteString("      \"path\": " + quote(c.Path) + ",\n")
-			b.WriteString("      \"kind\": " + quote(c.Kind) + ",\n")
-			b.WriteString("      \"count\": " + fmt.Sprint(c.Count) + ",\n")
-			b.WriteString("      \"sha256\": " + quote(c.SHA256) + "\n")
-			b.WriteString("    }")
-			if i < len(m.Chunks)-1 {
-				b.WriteString(",")
-			}
-			b.WriteString("\n")
-		}
-		b.WriteString("  ]\n")
-	}
-	b.WriteString("}\n")
-	return []byte(b.String())
+	return true, nil
 }
 
-// Pack writes items as sorted corpus chunks plus manifest.json under corpusDir.
-// Duplicate logical keys are rejected. generated_at is preserved when the
-// content hash is unchanged so an unchanged pack produces no Git diff.
-func Pack(items []Item, corpusDir string) (PackResult, error) {
-	_, collapsed, conflicts := Collapse(items)
+// Pack writes recs as one file per record, items/<file_name>.json, plus the fixed
+// manifest.json under corpusDir. Input that cannot be stored (duplicate uuid,
+// invalid or duplicated file_name) is rejected before any file is touched. Files
+// whose content is unchanged are not rewritten; .json files that no longer belong
+// to a record (including legacy chunk files and files left by a rename) are removed.
+func Pack(recs []Record, corpusDir string) (PackResult, error) {
+	_, collapsed, conflicts := Collapse(recs)
 	if collapsed > 0 || len(conflicts) > 0 {
-		return PackResult{}, bizErrExtra(map[string]any{
-			"conflicts": keyStrings(conflicts), "collapsed": collapsed,
-		}, "duplicate logical keys in input; run distill first")
+		return PackResult{}, bizErrExtra(map[string]any{"conflicts": conflicts, "collapsed": collapsed},
+			"duplicate uuids in input; run distill first")
 	}
-	chunks, hash := BuildChunks(items)
+	if err := CheckStorable(recs); err != nil {
+		return PackResult{}, err
+	}
 	itemsDir := filepath.Join(corpusDir, "items")
 	if err := os.MkdirAll(itemsDir, 0o755); err != nil {
 		return PackResult{}, bizErr("create %s: %v", itemsDir, err)
 	}
-	wanted := map[string]bool{}
-	for _, c := range chunks {
-		wanted[path.Base(c.Path)] = true
-		if err := writeFileBytes(filepath.Join(corpusDir, filepath.FromSlash(c.Path)), c.Data); err != nil {
-			return PackResult{}, err
-		}
+	wanted := make(map[string]bool, len(recs))
+	for _, r := range recs {
+		wanted[RecordFileName(r.FileName)] = true
 	}
 	entries, err := os.ReadDir(itemsDir)
 	if err != nil {
 		return PackResult{}, bizErr("read %s: %v", itemsDir, err)
 	}
+	removed := 0
 	for _, e := range entries {
-		if chunkNameRE.MatchString(e.Name()) && !wanted[e.Name()] {
-			if err := os.Remove(filepath.Join(itemsDir, e.Name())); err != nil {
-				return PackResult{}, bizErr("remove stale chunk %s: %v", e.Name(), err)
-			}
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".json") || wanted[name] {
+			continue
+		}
+		if err := os.Remove(filepath.Join(itemsDir, name)); err != nil {
+			return PackResult{}, bizErr("remove stale corpus file %s: %v", name, err)
+		}
+		removed++
+	}
+	written := 0
+	for _, r := range recs {
+		changed, err := writeIfChanged(filepath.Join(itemsDir, RecordFileName(r.FileName)), CanonicalRecordBytes(r))
+		if err != nil {
+			return PackResult{}, err
+		}
+		if changed {
+			written++
 		}
 	}
-	old, err := LoadManifest(corpusDir)
-	if err != nil {
+	if _, err := writeIfChanged(filepath.Join(corpusDir, "manifest.json"), []byte(manifestV2)); err != nil {
 		return PackResult{}, err
 	}
-	generatedAt := NowRFC3339()
-	if old != nil && old.ContentHash == hash && old.GeneratedAt != "" {
-		generatedAt = old.GeneratedAt
-	}
-	m := Manifest{
-		KDB: "backlog", FormatVersion: FormatVersion, ContentHash: hash,
-		GeneratedAt: generatedAt, ChunkSize: ChunkSize, Chunks: []ManifestChunk{},
-	}
-	for _, c := range chunks {
-		m.Chunks = append(m.Chunks, ManifestChunk{Path: c.Path, Kind: "items", Count: c.Count, SHA256: c.SHA})
-	}
-	if err := writeFileBytes(filepath.Join(corpusDir, "manifest.json"), manifestBytes(m)); err != nil {
-		return PackResult{}, err
-	}
-	return PackResult{ItemCount: len(items), ChunkCount: len(chunks), ContentHash: hash, Corpus: corpusDir}, nil
+	return PackResult{
+		ItemCount: len(recs), FileCount: len(recs), Written: written, Removed: removed,
+		ContentHash: ContentHashOf(recs), Corpus: corpusDir,
+	}, nil
 }
 
-// ReadCorpus loads and verifies a corpus (manifest, chunk sha256, counts, content hash).
-func ReadCorpus(corpusDir string) ([]Item, string, error) {
+// ReadCorpus loads and verifies a corpus. A format_version 2 corpus is read file by
+// file; a format_version 1 (chunked) corpus is verified against its manifest
+// (chunk sha256, counts, content hash) and every record gets its uuid as file_name.
+// It returns the records in display order and their content hash.
+func ReadCorpus(corpusDir string) ([]Record, string, error) {
 	m, err := LoadManifest(corpusDir)
 	if err != nil {
 		return nil, "", err
@@ -231,50 +187,150 @@ func ReadCorpus(corpusDir string) ([]Item, string, error) {
 	if m.KDB != "backlog" {
 		return nil, "", bizErr("manifest kdb is not backlog")
 	}
-	items := []Item{}
+	var recs []Record
+	switch m.FormatVersion {
+	case LegacyFormatVersion:
+		recs, err = readLegacyChunks(corpusDir, m)
+	case FormatVersion:
+		recs, err = readRecordFiles(corpusDir)
+	default:
+		err = bizErr("unsupported corpus format_version %d", m.FormatVersion)
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	return SortRecords(recs), ContentHashOf(recs), nil
+}
+
+// readLegacyChunks reads and verifies a format_version 1 corpus.
+func readLegacyChunks(corpusDir string, m *Manifest) ([]Record, error) {
+	recs := []Record{}
 	var shas strings.Builder
 	for _, ch := range m.Chunks {
 		if !safeChunkPath(ch.Path) {
-			return nil, "", bizErr("unsafe chunk path: %s", ch.Path)
+			return nil, bizErr("unsafe chunk path: %s", ch.Path)
 		}
 		data, err := os.ReadFile(filepath.Join(corpusDir, filepath.FromSlash(ch.Path)))
 		if os.IsNotExist(err) {
-			return nil, "", bizErr("missing chunk: %s", ch.Path)
+			return nil, bizErr("missing chunk: %s", ch.Path)
 		}
 		if err != nil {
-			return nil, "", bizErr("read chunk %s: %v", ch.Path, err)
+			return nil, bizErr("read chunk %s: %v", ch.Path, err)
 		}
 		sha := SHA256LF(data)
 		if sha != ch.SHA256 {
-			return nil, "", bizErr("chunk sha256 mismatch: %s", ch.Path)
+			return nil, bizErr("chunk sha256 mismatch: %s", ch.Path)
 		}
-		part, err := ParseItems(data, ch.Path)
+		part, err := ParseRecords(data, ch.Path)
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		if len(part) != ch.Count {
-			return nil, "", bizErr("chunk count mismatch: %s", ch.Path)
+			return nil, bizErr("chunk count mismatch: %s", ch.Path)
 		}
 		shas.WriteString(sha)
-		items = append(items, part...)
+		recs = append(recs, part...)
 	}
-	want := SHA256Hex([]byte(shas.String()))
-	if want != m.ContentHash {
-		return nil, "", bizErr("manifest content_hash does not match chunks")
+	if SHA256Hex([]byte(shas.String())) != m.ContentHash {
+		return nil, bizErr("manifest content_hash does not match chunks")
 	}
-	return items, want, nil
+	return recs, nil
+}
+
+// loadedRecord is a record read from one corpus file.
+type loadedRecord struct {
+	File string // file name inside items/
+	Rec  Record
+}
+
+// readRecordFiles reads every items/*.json of a format_version 2 corpus and checks each
+// file on its own: a single JSON object without local_id whose file_name equals the
+// file name and follows the file_name rule.
+func readRecordFiles(corpusDir string) ([]Record, error) {
+	itemsDir := filepath.Join(corpusDir, "items")
+	entries, err := os.ReadDir(itemsDir)
+	if os.IsNotExist(err) {
+		return []Record{}, nil
+	}
+	if err != nil {
+		return nil, bizErr("read %s: %v", itemsDir, err)
+	}
+	var loaded []loadedRecord
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		if legacyChunkRE.MatchString(name) {
+			return nil, bizErr("legacy chunk file %s found in a format_version 2 corpus; "+
+				"its records must exist as per-record files; delete it with git rm after checking", name)
+		}
+		raw, err := os.ReadFile(filepath.Join(itemsDir, name))
+		if err != nil {
+			return nil, bizErr("read %s: %v", name, err)
+		}
+		obj, err := ParseRecordObject(raw, "items/"+name)
+		if err != nil {
+			return nil, err
+		}
+		if _, stored := obj["local_id"]; stored {
+			return nil, bizErr("%s: local_id must not be stored in corpus files", name)
+		}
+		r, err := NormRecord(obj)
+		if err != nil {
+			return nil, bizErr("%s: %v", name, err)
+		}
+		want := strings.TrimSuffix(name, ".json")
+		if r.FileName != want {
+			return nil, bizErr("%s: file_name %q does not match the file name", name, r.FileName)
+		}
+		if err := CheckFileName(want); err != nil {
+			return nil, bizErr("%s: %v", name, err)
+		}
+		loaded = append(loaded, loadedRecord{File: name, Rec: r})
+	}
+	if err := checkLoadedRecordFiles(loaded); err != nil {
+		return nil, err
+	}
+	recs := make([]Record, 0, len(loaded))
+	for _, l := range loaded {
+		recs = append(recs, l.Rec)
+	}
+	return recs, nil
+}
+
+// checkLoadedRecordFiles reports a uuid used by two files, or a file_name used by two
+// files that differ only in letter case. Both messages name the offending files.
+func checkLoadedRecordFiles(loaded []loadedRecord) error {
+	byUUID := map[string]string{}
+	byName := map[string]string{}
+	for _, l := range loaded {
+		if l.Rec.UUID != "" {
+			u := strings.ToLower(l.Rec.UUID)
+			if prev, dup := byUUID[u]; dup {
+				return bizErr("duplicate uuid %s in %s and %s", u, prev, l.File)
+			}
+			byUUID[u] = l.File
+		}
+		k := FileNameKey(l.Rec.FileName)
+		if prev, dup := byName[k]; dup {
+			return bizErr("duplicate file_name (case-insensitive) %q in %s and %s", k, prev, l.File)
+		}
+		byName[k] = l.File
+	}
+	return nil
 }
 
 // Unpack expands a verified corpus into a JSON array file at outJSON.
 func Unpack(corpusDir, outJSON string) (UnpackResult, error) {
-	items, hash, err := ReadCorpus(corpusDir)
+	recs, hash, err := ReadCorpus(corpusDir)
 	if err != nil {
 		return UnpackResult{}, err
 	}
-	if err := WriteItems(outJSON, items); err != nil {
+	if err := WriteRecords(outJSON, recs); err != nil {
 		return UnpackResult{}, err
 	}
-	return UnpackResult{ItemCount: len(items), ContentHash: hash, Out: outJSON}, nil
+	return UnpackResult{ItemCount: len(recs), ContentHash: hash, Out: outJSON}, nil
 }
 
 // safeChunkPath rejects absolute paths and parent traversal in manifest chunk paths.
