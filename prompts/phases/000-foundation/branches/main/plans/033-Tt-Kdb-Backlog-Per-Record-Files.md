@@ -736,7 +736,7 @@
     *   `kdb_backlog_help.go` を Proposed Changes のとおりに直す。
     *   `./scripts/process/build.sh && ./scripts/process/integration_test.sh --categories "tt" --specify "TestKdbBacklogHelp"` で `TestKdbBacklogHelpWithoutDB` と `TestKdbBacklogHelpDescribesPerRecordCorpus` が通ることを確認する。
     *   コミット: `docs(tt): update kdb backlog help for per-record corpus`。
-11. [ ] **実装: スキル**
+11. [x] **実装: スキル**
     *   `prompts/manifest/code_content/procedures/create-backlog-item.md` を直し、BASE にコピーする。
     *   `tt prompt update --target all --dry-run`、問題がなければ `tt prompt update --target all` を実行する（`prompt-manifest-update` スキルの §5）。BEFORE と AFTER の `last_update.yaml` を比べ、4 つの成果物に `--file-name` と `--uuid` が含まれることを確かめる。
     *   `./scripts/process/build.sh && ./scripts/process/integration_test.sh --categories "tt" --specify "TestCatalogCodeContentKdbSuite"` が通ることを確認する。
