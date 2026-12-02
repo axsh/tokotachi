@@ -103,7 +103,7 @@ func assertExpectedShared(t *testing.T, rel, text string) {
 		if baseName == "knowledge-database.md" {
 			// How a knowledge DB is chunked into the Git corpus: a merge-friendly unit that
 			// does not depend on record order, and the record as the smallest unit otherwise.
-			for _, want := range []string{"チャンク化", "レコード単位", "カテゴリ単位", "順序", "固定の manifest", "ユニーク"} {
+			for _, want := range []string{"チャンク化", "レコード単位", "カテゴリ単位", "順序", "固定の manifest", "ユニーク", "ちょうど 1 つのファイル", "遠方知識"} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("%s must describe chunking of the corpus (missing %q)", rel, want)
 				}
