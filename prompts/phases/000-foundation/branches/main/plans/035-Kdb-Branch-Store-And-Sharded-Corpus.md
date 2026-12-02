@@ -548,3 +548,38 @@ backlog の知識DBを、次の形に変える。
 *   利用者環境の `tt`（v0.9.4）の更新。
 *   作業層の再取り込み（`git pull` 後の最新化）の仕組み。
 *   旧作業層（`data/items.json`、`data/backlog.sqlite`）の扱いの決定。
+
+## 総合判定結果
+
+実施日: 2026-12-03。対象: コミット `d351645` から `c63cba7` まで。検証は `./scripts/process/build.sh`（PASS）と `./scripts/process/integration_test.sh --categories "tt" --specify "TestKdb|TestCacheLossRepro"`（PASS）を、コミット後に再実行して行った。
+
+**判定**: ⚠️ 条件付き確認完了
+
+#### テスト結果サマリ
+- 全テスト数: 単体 186 件（`features/tt/internal/kdb/...`、`go test -v` の PASS 行を数えた）、統合 49 件（PASS 行を数えた）
+- 成功: 単体 186 件、統合 49 件
+- 失敗: 0 件
+- 事実上スキップ: 0 件
+
+#### チェック項目の結果
+
+| # | チェック項目 | 結果 | 備考 |
+|---|------------|------|------|
+| 1 | スキップされたテスト | ✅ | 今回の実行で SKIP は 0 件。新規の試験に `t.Skip` は無い。既存の条件付き `t.Skip` が `track_test.go`（`git` または `bash` が無いとき）と `delegate_test.go`（`bash` が無いとき）に残る。今回の作業より前からあり、この環境では条件が成立せず発動していない。 |
+| 2 | 部分的なエラー | ✅ | 単体と統合の両ログに WARN、ERROR、panic は無い。以前の `tt` 全体実行では docker の後始末による WARN 行が出たが、KDB と無関係の既存の出力。 |
+| 3 | 迂回処理による偽成功 | ✅ | 作業層が無いときの共有層からの取り込みは、設計された主経路（R4）であり、失敗時の代替経路ではない。作業層が無いときの書き戻しは拒否されることを、試験で確かめた。 |
+| 4 | アダプタ・コンフィグの誤適用 | ✅ | 統合試験は `blEnv()` で `BL_BRANCH` を固定し、`bin/tt.exe`（ビルド成果物）を使う。インストール済みの tt v0.9.4 は使っていない。`./bin/tt.exe kdb backlog status` は `dirty` が false で、未取り込みの警告は出ていない。 |
+| 5 | テスト間の依存・順序 | ✅ | 各試験は `t.TempDir` または独立したワークスペースを使う。単独実行の確認は、カタログ試験（`TestCatalogCodeContentKdbSuite`）で行った。他の試験の単独実行は今回行っていない。 |
+| 6 | カバレッジの妥当性 | ✅ | 検証シナリオ 4 は `TestOps_PackRefusesWhenStoreMissing` と `TestKdbReproPackRefusesWithoutStore`。検証シナリオ 5 は `TestOps_PackRemovesOnlyDeletedBaseRecord`（計画書の名前とは異なる）。検証シナリオ 8 は `TestOps_BranchesDoNotShareStore`。旧形式の移行は `TestKdbBacklogMigratesLegacyChunkCorpus` が `notes` の文言で確かめる。 |
+| 7 | 外部システムの状態 | ✅ | ビルドは成功し、統合試験の前提（`bin/tt.exe` の生成）を満たした。 |
+
+#### 判定理由
+
+全テストと両方の検証コマンドが成功し、テストログに異常の兆候は無い。ただし、次の条件が残るため ✅ とはしない。
+
+1.  以前の `tt` カテゴリ全体の実行は、カタログ試験の修正の前に行われた。修正後は、カタログ試験を単独で通すことだけを確認した。カテゴリ全体の再実行は、本判定の時点では行っていない。
+2.  利用者の PATH にある tt v0.9.4 は、新しい形式の共有層を扱えない版である。この版で共有層へ書き込むと、新しい形式と食い違うおそれがあるため、運用ルールで使用を禁じている。利用者が tt を更新するまでは、この版で共有層を書き換えないこと。
+3.  旧作業層の `data/items.json` と `data/backlog.sqlite` は、この版では使われず、削除もされていない。警告が出ている。これらに未反映の作業があるかは、利用者が判断する必要がある。
+4.  `.cursor`、`.agent`、`.claude`、`.codex` に配備された skill の写しは更新していない。`tt prompt update` による反映は、利用者の判断で行う。
+5.  `git pull` で共有層が変わったとき、作業層は自動では更新されない。`status` が `corpus_changed_since_import` で検出するが、更新は利用者が `status` を実行して行う。
+6.  `.kotoshiro/tokotachi/.gitignore` には `.cache/` が 10 行あり、HEAD の時点で既にこの状態だった。統合試験がこのファイルに追記する既存の挙動は、本件では変更していない。
