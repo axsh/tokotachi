@@ -28,8 +28,8 @@ body: inline
 1. 知識DB = 知識ストア + 目的別 CLI + help + タイミングスキル
 2. 段階 = 蓄積 → 蒸留 → 退避 → 再構築
 3. 置き場 = `{kdb-root}/<kdb-id>/data/`（gitignore）・`{kdb-root}/<kdb-id>/corpus/`（Git 正本）・`tmp/kdb/<kdb-id>/`（現状ダンプ）。既定の kdb-root は `shared/kdb`
-4. 退避 = distill → dump(tmp) → 単純マージ(tmp, data) → pack(data→corpus)
-5. 再構築 = unpack(corpus→data) → restore(data→DB)。鮮度で corpus が新しければ実施する
+4. 退避 = distill → dump(tmp) → 単純マージ(tmp, data) → pack(data→corpus)（委譲 KDB の形。内蔵の backlog は pack だけで退避する）
+5. 再構築 = unpack(corpus→data) → restore(data→DB)。鮮度で corpus が新しければ実施する（内蔵の backlog は取り込みを status が行うので、unpack と restore は無い）
 6. 単純マージは結合のみ。重複整理は各知識の distill
 7. help は英語・固定見出し・DB 停止時も読める。操作成功は stdout の JSON 一つ
 8. 遠方知識の systematize とは別系統。sync 前に両方を片付ける
@@ -38,7 +38,7 @@ body: inline
 11. **チャンク化は pack の責任** — 下節「pack のチャンク化」。distill は単位を作らず、pack がその単位で書ける前提を検査する
 このリポジトリが追跡する知識DBの一覧は registry（既定は `shared/kdb/registry.yaml`、`--registry` / `KDB_REGISTRY`、または `--kdb-root` / `KDB_ROOT` で変更できる）である。registry が無くても **backlog は内蔵として常に登録**される。yaml に同 id があれば yaml 優先。全知識DBの追跡は `tt kdb-track`（`list` / `unregistered` / `status-cmds` / `status-all` / `systematize` / `skeleton`）が行い、一つの知識DBへの操作は `tt kdb <id> <operation>` が行う。pre-sync と `systematize-knowledge-database` は `tt kdb-track systematize` を呼ぶ。bash スクリプトは使わない。使い方の説明は `tt help kdb-track` と `tt help kdb` で読む。registry の `*_cmd` は引数付きコマンドライン文字列でよい。
 
-backlog は `tt` に内蔵された知識DBである。操作は `tt kdb backlog <op>`（`add` / `list` / `get` / `update` / `resolve` / `status` / `distill` / `dump` / `merge` / `pack` / `unpack` / `restore` / `import-md` / `migrate-uuids`）で、説明は `tt help kdb backlog` と `tt help kdb backlog <op>` で読む。埋め込み SQLite で動くので、Python と外部の `sqlite3` は要らない。既定の置き場は `shared/kdb/backlog/`（corpus / data）。registry の `module_path` / `corpus_path` で上書きできる。
+backlog は `tt` に内蔵された知識DBである。操作は `tt kdb backlog <op>`（`add` / `list` / `get` / `update` / `resolve` / `status` / `pack` / `import-md` / `migrate-uuids`）で、説明は `tt help kdb backlog` と `tt help kdb backlog <op>` で読む。埋め込み SQLite で動くので、Python と外部の `sqlite3` は要らない。既定の置き場は `shared/kdb/backlog/`（corpus は Git の共有正本、data はブランチごとの作業層で gitignore）。registry の `module_path` / `corpus_path` で上書きできる。同期は `status`（取り込みと差分の報告）と `pack`（変わった項目の書き戻し）の二つだけで行う。詳細は下節「backlog の共有層と作業層」。
 
 ### レコード UUID の設計意図
 
@@ -82,10 +82,10 @@ example（designdb）へいつ列を足すかは、その知識DBの仕様／バ
 **書き方の約束**:
 
 - ファイル名は、変わらないキーから決める。人が読める名前を持たせるなら、文字種と長さの規則を決め、大文字小文字を区別せずユニークにする。名前を持たない古いレコードは、UUID を名前にする。
-- テーブルの連番 ID は、ファイルに保存しない。restore のたびに振り直す。
+- テーブルの連番 ID は、ファイルに保存しない。作業層へ取り込むたびに振り直す。
 - 内容が変わらないファイルは書き直さない（pack を繰り返しても差分が出ない）。レコードが無くなった、または名前が変わったときの古いファイル（旧形式のチャンクを含む）は、pack が消す。
 - 旧形式の corpus は読めるようにし、pack を 1 回実行すれば新形式へ移るようにする。
-- ファイルを手で直さない。unpack は、ファイル名と中身が食い違うもの、保存してはいけない項目があるものを拒否する。
+- ファイルを手で直さない。取り込み（backlog は status、委譲 KDB は unpack）は、保存の規則に合わないもの（保存してはいけない項目があるもの、場所と UUID が食い違うもの）を拒否する。
 
 **distill が保証する前提**（pack が書く前に、distill で検査する）:
 
@@ -97,8 +97,29 @@ example（designdb）へいつ列を足すかは、その知識DBの仕様／バ
 
 例:
 
-- backlog は、レコード単位（`items/<file_name>.json`）と固定の manifest を採る。詳細は `tt help kdb backlog pack` を読む。
+- backlog は、レコード単位（`items/<aa>/<bb>/<uuid>.json`。aa と bb は uuid の先頭 4 桁）と固定の manifest を採る。詳細は `tt help kdb backlog pack` を読む。
 - 遠方知識（far-knowledge）は、直接の知識 DB ではないが、カテゴリ単位の例である。1 件ずつのファイルではなく、知識のカテゴリを見つけて、そのカテゴリのディレクトリ（`prompts/memory/knowledge/<領域>/<カテゴリ>/`）へ詰め込む。1 つの知識は 1 つの Markdown に収まり、カテゴリを示す `_category.yaml` を持つ。追加や修正が別々のファイルに分かれるので、差分がファイル単位で出てマージしやすい。1 件ずつに分けなくても、上の原則（無関係な変更は別のファイル、1 つの知識は 1 つのファイル）を満たしていれば、よい単位である。
+
+## backlog の共有層と作業層
+
+内蔵の backlog は、共有の正本と作業層を分けて持つ。
+
+- **共有層（Git で共有）**: `shared/kdb/backlog/corpus/`。`manifest.json`（内容は固定で、`format_version` は 3）と、項目ごとに 1 ファイルの `items/<aa>/<bb>/<uuid>.json` からなる。`aa` と `bb` は uuid の先頭 4 桁である。ファイルに `local_id` は含めない。
+- **作業層（gitignore）**: `shared/kdb/backlog/data/<branch-id>/backlog.sqlite`。ブランチごとに別の DB なので、ブランチどうしで混ざらない。
+- **ブランチ ID**: git のブランチ名のうち、英数字と `.`、`_`、`-` 以外の文字を `-` に置き換え、64 バイトで切り、`-` と SHA-256 の先頭 8 桁を付ける。detached HEAD は `detached-<短いコミット ID>` になる。テストでは `BL_BRANCH` で作業層のブランチを指定できる。
+
+**取り込みと書き戻し**:
+
+- 作業層が無い、または取り込みが済んでいないと、操作は共有層の全項目を作業層へ取り込んでから動く。空の作業層は作らない。取り込みが失敗したら作業層を残さない。
+- `status` は取り込みを行い、追加、変更、削除の件数と `dirty` を報告する。共有層は書き換えない。
+- `pack` は、基準（前回の取り込みまたは書き戻しの時点の内容）と内容が変わった項目だけを書く。基準にあって作業層から消えた項目だけを削除する。他のブランチが足した項目は消えない。作業層が無い、または取り込みが済んでいないと、`pack` は拒否する。
+- 同期は `status`（取り込み）と `pack`（書き戻し）で行う。`tt kdb-track systematize` は、この二つを続けて行う。
+- 取り込んだあとに共有層が別のクローンの変更で変わっても、作業層は自動では追従しない。`status` の `corpus_changed_since_import` が true なら、作業層の DB を消すと、次の操作で共有層から取り込み直す。ただし、書き戻していない変更は失われるので、先に `pack` する。
+
+**旧形式からの移行**:
+
+- format_version 1（`items/chunk-NNNN.json` の束）と format_version 2（`items/<file_name>.json`）の共有層は、最初の `status` などの操作で自動的に format_version 3 へ移る。移行の内容は、結果の `notes` に出る。
+- 古い版の tt（v0.9.4 以前）で、この共有層を読み書きしない。古い版は新しい形式を扱えず、失敗するか、誤った内容を書くおそれがある。
 
 ## 正本と遠方知識
 
@@ -117,9 +138,9 @@ example（designdb）へいつ列を足すかは、その知識DBの仕様／バ
 
 ## アーキテクチャ
 
-共有の正本は、リポジトリ上の `{kdb-root}/<kdb-id>/corpus/`（既定 `shared/kdb/`）である。作業中の展開は `{kdb-root}/<kdb-id>/data/`（gitignore、JSON）である。知識を置くデータベースは作業用のキャッシュである。チャットの記憶や、遠方知識のメモを正本にしない。
+共有の正本は、リポジトリ上の `{kdb-root}/<kdb-id>/corpus/`（既定 `shared/kdb/`）である。作業中の展開は `{kdb-root}/<kdb-id>/data/`（gitignore）である。委譲 KDB の展開は JSON で、内蔵の backlog の作業層は `data/<branch-id>/backlog.sqlite`（ブランチごと）である。知識を置くデータベースは作業用のキャッシュである。チャットの記憶や、遠方知識のメモを正本にしない。
 
-現状ダンプは `tmp/kdb/<kdb-id>/` へ出し、既存の `data/` と**単純マージ**する。重複の畳み込みは共通マージでは行わず、各知識 CLI の蒸留（distill）に任せる。PR 前の退避は distill → dump(tmp) → 単純マージ → pack(data→corpus) である。
+現状ダンプは `tmp/kdb/<kdb-id>/` へ出し、既存の `data/` と**単純マージ**する。重複の畳み込みは共通マージでは行わず、各知識 CLI の蒸留（distill）に任せる。PR 前の退避は distill → dump(tmp) → 単純マージ → pack(data→corpus) である。これは委譲 KDB の手順であり、内蔵の backlog は dump と merge を持たない（下節の取り込みと書き戻しを参照）。
 
 ゲートは目的別の CLI にする。探す、足す、直す、消す、関係を結ぶ、蒸留する、退避する、再構築する、といった目的ごとに入口を分ける。エージェントに生の SQL や、データベースの接続文字列を渡して操作させない。
 

@@ -44,8 +44,8 @@ tags:
 > - Markdown の backlog ファイルを作らない。SQLite や corpus を手編集しない。
 > - 詳細なフラグ・終了コードはスキルに写さない。必ず `tt help kdb backlog <op>` を読む。
 > - 出どころの文書への `backlog:<uuid>` リンクは、出どころを作っているワークフロー側で足す。このワークフローだけを実行したときは、リンクを足すかをユーザーに確かめる。
-> - 項目は `uuid` で識別する。参照は `backlog:<uuid>` と書く。`local_id`（`--id`）は、この端末の DB の中の位置を示す番号で、corpus にも保存されず、`restore` のたびに振り直されるので、文書や指示での参照には使わない。
-> - `file_name` は corpus のファイル名（`items/<file_name>.json`）で、大文字小文字を区別せずユニークである。新規作成のときは必ず `--file-name` を決める。
+> - 項目は `uuid` で識別する。参照は `backlog:<uuid>` と書く。`local_id`（`--id`）は、この端末の DB の中の位置を示す番号で、corpus にも保存されず、作業層へ取り込むたびに振り直されるので、文書や指示での参照には使わない。
+> - `file_name` は項目の人が読む名前で、corpus の各ファイルの中に保存される。ファイルの場所は uuid から決まる（`items/<aa>/<bb>/<uuid>.json`）。大文字小文字を区別せずユニークである。新規作成のときは必ず `--file-name` を決める。
 > - `git push` はユーザーが明示したときだけ行う。
 > - corpus を他者と共有するために commit するときは `{{procedure:systematize-knowledge-database}}` を使う。ローカルだけの追加なら任意。
 

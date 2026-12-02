@@ -48,7 +48,7 @@ tt kdb-track systematize
 tt kdb-track systematize --id backlog
 ```
 
-`tt` は registry に従い、要退避のエントリだけ distill → dump → merge → pack を実行する。重複の畳み込みが要る知識は distill 側で行う。共通の単純マージでは畳まない。corpus のチャンク化（保存の単位への振り分け）は pack が行い、distill はその前提（キーのユニーク性など）を検査する。単位の選び方は `{{capability:knowledge-database}}` の「pack のチャンク化」に従う。成功時、先頭行の JSON に `add_candidates` があり、続けて `ADD_CANDIDATE: <path>` 行も出ることがある。
+`tt` は registry に従い、要退避のエントリだけ distill → dump → merge → pack を実行する。内蔵の backlog は、取り込みの status と pack だけを行う。重複の畳み込みが要る知識は distill 側で行う。共通の単純マージでは畳まない。corpus のチャンク化（保存の単位への振り分け）は pack が行い、distill はその前提（キーのユニーク性など）を検査する。単位の選び方は `{{capability:knowledge-database}}` の「pack のチャンク化」に従う。成功時、先頭行の JSON に `add_candidates` があり、続けて `ADD_CANDIDATE: <path>` 行も出ることがある。
 
 ## Step 4: コミット対象にする
 
@@ -56,7 +56,7 @@ tt kdb-track systematize --id backlog
 
 ## Step 5: 任意の確認
 
-別環境や空キャッシュで、当該知識の unpack → restore → status を呼び、`dirty` が false で件数が一致することを確かめてよい（backlog なら `tt kdb backlog …`、他は `tt help kdb`）。
+別環境や作業層が無い状態で、当該知識の status を呼んでよい。backlog なら `tt kdb backlog status` で、取り込まれた件数が共有層の件数と一致し、`dirty` が false になることを確かめる。委譲 KDB なら unpack → restore → status を使い、その他の操作は `tt help kdb` で読む。
 
 ## Interaction Rules
 
