@@ -1,14 +1,14 @@
-// Package backlog implements the builtin backlog knowledge DB: an embedded
-// SQLite cache, a JSON array pipeline (distill/dump/merge/pack/unpack/restore),
-// and the CRUD operations behind `tt kdb backlog <op>`.
+// Package backlog implements the builtin backlog knowledge DB: the shared corpus
+// (one file per record, sharded by uuid), a per-branch SQLite work store that is
+// imported from the corpus and written back to it, and the CRUD operations behind
+// `tt kdb backlog <op>`.
 //
 // Three identifiers exist for one backlog record:
 //   - the table primary key (phase, branch, local_id) is a position inside one
-//     local database only; it is never written to corpus files, dumps or
-//     data/items.json, and restore assigns it again;
-//   - uuid is the identity of a record in files, dumps and merges;
-//   - file_name is the human-readable corpus file name (items/<file_name>.json),
-//     unique ignoring case.
+//     local database only; it is never written to corpus files, and the import
+//     assigns it again;
+//   - uuid is the identity of a record: its corpus file is items/<aa>/<bb>/<uuid>.json;
+//   - file_name is the human-readable name of the record, unique ignoring case.
 package backlog
 
 import (
@@ -27,8 +27,8 @@ var Columns = []string{
 	"questions", "after_decision", "history", "created_at", "updated_at", "uuid", "file_name",
 }
 
-// RecordColumns is the key order of every stored or exchanged record (corpus file,
-// dump, data/items.json). It has no local_id: the table primary key is never saved.
+// RecordColumns is the key order of every corpus record file. It has no local_id:
+// the table primary key is never saved.
 var RecordColumns = []string{
 	"phase", "branch", "file_name", "slug", "title", "state", "state_date", "kind",
 	"ask_to", "due", "origin", "decision", "problem", "current_handling", "options",
@@ -45,12 +45,6 @@ var Kinds = []string{"仮の決定", "確認事項", "先送り"}
 var SortKeys = []string{"local_id", "updated_at", "created_at", "state", "title", "file_name"}
 
 const (
-	// FormatVersion is the corpus manifest format version written by Pack
-	// (one file per record).
-	FormatVersion = 2
-	// LegacyFormatVersion is the chunked corpus format, which is read only.
-	LegacyFormatVersion = 1
-
 	// StateUnconfirmed is the default state of a new item.
 	StateUnconfirmed = "未確認"
 	// StateSettled marks a settled item.
@@ -93,9 +87,9 @@ type Item struct {
 	FileName        string  `json:"file_name"`
 }
 
-// Record is one backlog record as stored in the corpus and exchanged by
-// dump, merge, pack, unpack and restore. Its identity is the UUID. It has no
-// local_id: the table primary key is never saved.
+// Record is one backlog record as stored in the corpus file and as compared with the
+// base of a work store. Its identity is the UUID. It has no local_id: the table
+// primary key is never saved.
 type Record struct {
 	Phase           string  `json:"phase"`
 	Branch          string  `json:"branch"`

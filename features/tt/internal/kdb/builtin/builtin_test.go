@@ -16,12 +16,6 @@ type fake struct{ calls []string }
 func (f *fake) Status(context.Context, paths.Paths) (json.RawMessage, error) {
 	return json.RawMessage(`{"ok":true}`), nil
 }
-func (f *fake) Distill(context.Context, paths.Paths) error { f.calls = append(f.calls, "distill"); return nil }
-func (f *fake) Dump(context.Context, paths.Paths) error    { f.calls = append(f.calls, "dump"); return nil }
-func (f *fake) Merge(_ context.Context, _ paths.Paths, prefer string) error {
-	f.calls = append(f.calls, "merge:"+prefer)
-	return nil
-}
 func (f *fake) Pack(context.Context, paths.Paths) error { f.calls = append(f.calls, "pack"); return nil }
 
 func TestIsBuiltin(t *testing.T) {
@@ -34,7 +28,7 @@ func TestNotRegistered(t *testing.T) {
 	assert.False(t, Registered())
 	_, err := Status(context.Background(), paths.Paths{})
 	assert.ErrorIs(t, err, ErrNotRegistered)
-	assert.ErrorIs(t, Distill(context.Background(), paths.Paths{}), ErrNotRegistered)
+	assert.ErrorIs(t, Pack(context.Background(), paths.Paths{}), ErrNotRegistered)
 }
 
 func TestRegisteredOps(t *testing.T) {
@@ -44,9 +38,10 @@ func TestRegisteredOps(t *testing.T) {
 	require.True(t, Registered())
 
 	ctx := context.Background()
-	for _, op := range []string{"distill", "dump", "merge", "pack"} {
-		require.NoError(t, Op(ctx, op, paths.Paths{}, "newer"))
+	require.NoError(t, Op(ctx, "pack", paths.Paths{}))
+	assert.Equal(t, []string{"pack"}, f.calls, "pack is the only builtin pipeline step")
+	for _, removed := range []string{"distill", "dump", "merge"} {
+		assert.Error(t, Op(ctx, removed, paths.Paths{}), "%s was removed", removed)
 	}
-	assert.Equal(t, []string{"distill", "dump", "merge:newer", "pack"}, f.calls)
-	assert.Error(t, Op(ctx, "bogus", paths.Paths{}, ""))
+	assert.Equal(t, []string{"pack"}, f.calls)
 }

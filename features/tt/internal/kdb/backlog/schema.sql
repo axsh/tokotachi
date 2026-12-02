@@ -1,8 +1,8 @@
 -- Backlog knowledge DB (SQLite cache). Applied by backlog.Open.
 -- The table primary key (phase, branch, local_id) is a position inside THIS database only.
--- It is never written to corpus files, dump or data/items.json; restore assigns local_id again.
--- uuid is the identity of a record (corpus file, dump, merge). file_name is the
--- human-readable corpus file name (items/<file_name>.json), unique ignoring case.
+-- It is never written to corpus files; the import assigns local_id again.
+-- uuid is the identity of a record (its corpus file is items/<aa>/<bb>/<uuid>.json).
+-- file_name is the human-readable name of the record, unique ignoring case.
 CREATE TABLE IF NOT EXISTS items (
   phase TEXT NOT NULL,
   branch TEXT NOT NULL,
@@ -30,3 +30,17 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS items_uuid ON items(uuid);
 CREATE UNIQUE INDEX IF NOT EXISTS items_file_name ON items(file_name COLLATE NOCASE);
+
+-- Base of this work store: uuid (lower-cased) and the content hash (RecordHash) of the
+-- record as it was imported or last written back. A write-back writes only the records
+-- whose hash differs from this table, and removes only the uuids that are listed here.
+CREATE TABLE IF NOT EXISTS base (
+  uuid TEXT PRIMARY KEY,
+  hash TEXT NOT NULL
+);
+-- Facts of this work store: branch (the original branch name), corpus_hash (the
+-- corpus content hash at import) and imported ("1" once an import completed).
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);

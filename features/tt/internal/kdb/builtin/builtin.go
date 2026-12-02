@@ -26,11 +26,10 @@ type StatusRunner interface {
 	Status(ctx context.Context, p paths.Paths) (json.RawMessage, error)
 }
 
-// PipelineRunner is implemented by the backlog package.
+// PipelineRunner is implemented by the backlog package. The builtin KDB has one
+// synchronization step: the write-back of the work store to the corpus (pack).
+// Importing the corpus into the work store happens inside the status step.
 type PipelineRunner interface {
-	Distill(ctx context.Context, p paths.Paths) error
-	Dump(ctx context.Context, p paths.Paths) error
-	Merge(ctx context.Context, p paths.Paths, prefer string) error
 	Pack(ctx context.Context, p paths.Paths) error
 }
 
@@ -81,34 +80,7 @@ func Status(ctx context.Context, p paths.Paths) (json.RawMessage, error) {
 	return s.Status(ctx, p)
 }
 
-// Distill runs the registered backlog distill step.
-func Distill(ctx context.Context, p paths.Paths) error {
-	r, err := getPipe()
-	if err != nil {
-		return err
-	}
-	return r.Distill(ctx, p)
-}
-
-// Dump runs the registered backlog dump step.
-func Dump(ctx context.Context, p paths.Paths) error {
-	r, err := getPipe()
-	if err != nil {
-		return err
-	}
-	return r.Dump(ctx, p)
-}
-
-// Merge runs the registered backlog merge step.
-func Merge(ctx context.Context, p paths.Paths, prefer string) error {
-	r, err := getPipe()
-	if err != nil {
-		return err
-	}
-	return r.Merge(ctx, p, prefer)
-}
-
-// Pack runs the registered backlog pack step.
+// Pack runs the registered backlog write-back step.
 func Pack(ctx context.Context, p paths.Paths) error {
 	r, err := getPipe()
 	if err != nil {
@@ -117,15 +89,9 @@ func Pack(ctx context.Context, p paths.Paths) error {
 	return r.Pack(ctx, p)
 }
 
-// Op runs a single named pipeline operation (distill|dump|merge|pack).
-func Op(ctx context.Context, op string, p paths.Paths, prefer string) error {
+// Op runs a single named pipeline operation. Only "pack" exists for the builtin KDB.
+func Op(ctx context.Context, op string, p paths.Paths) error {
 	switch op {
-	case "distill":
-		return Distill(ctx, p)
-	case "dump":
-		return Dump(ctx, p)
-	case "merge":
-		return Merge(ctx, p, prefer)
 	case "pack":
 		return Pack(ctx, p)
 	}

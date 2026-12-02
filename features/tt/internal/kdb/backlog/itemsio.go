@@ -189,20 +189,6 @@ func writeRecordObject(b *strings.Builder, r Record, base string) {
 	b.WriteString(base + "}")
 }
 
-// CompactRecordArrayBytes renders records as one compact JSON line (dump format).
-func CompactRecordArrayBytes(recs []Record) ([]byte, error) {
-	if recs == nil {
-		recs = []Record{}
-	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(recs); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
 // recordValues returns column values in RecordColumns order (state_date as "" when nil).
 func recordValues(r Record) []string {
 	sd := ""

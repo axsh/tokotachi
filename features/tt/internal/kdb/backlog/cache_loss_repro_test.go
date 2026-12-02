@@ -1,10 +1,13 @@
 package backlog
 
-// Reproduction tests for specification 033 (backlog cache loss).
+// Reproduction tests for specification 033 (backlog cache loss), rewritten for
+// specification 034 and plan 035.
 //
-// REPRO-PIN: every test in this file pins the CURRENT behavior of the backlog when the
-// local SQLite cache, data/items.json or the tmp dump are missing. They are not a
-// statement of the desired behavior. When the behavior is fixed, flip the expectations.
+// REPRO-PIN: the tests in this file pin the behavior that the work store and the
+// corpus must have when the local SQLite work store is missing, or the corpus is
+// damaged. Before 035 the same situations emptied the corpus; these tests keep the
+// fixed behavior: a missing work store is imported from the corpus, a write-back
+// refuses to run without an imported work store, and the corpus keeps its records.
 
 import (
 	"bytes"
@@ -20,7 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const reproMissingUUID = "00000000-0000-4000-8000-000000000000"
 
 // reproRecords returns two valid records for a corpus (distinct uuid and file_name).
 func reproRecords() []Record {
@@ -33,7 +35,7 @@ func reproRecords() []Record {
 func requireNoFile(t *testing.T, path string) {
 	t.Helper()
 	_, err := os.Stat(path)
-	require.True(t, os.IsNotExist(err), "%s must not exist yet", path)
+	require.True(t, os.IsNotExist(err), "%s must not exist", path)
 }
 
 func requireFile(t *testing.T, path string) {
@@ -42,167 +44,110 @@ func requireFile(t *testing.T, path string) {
 	require.NoError(t, err, "%s must exist", path)
 }
 
-// reproLostCache returns an Ops whose corpus holds reproRecords() while the cache,
-// data/items.json and the tmp dump do not exist (a fresh git worktree).
-func reproLostCache(t *testing.T) Ops {
+// reproLostStore returns an Ops whose corpus holds recs while the work store does not
+// exist (a fresh git worktree, or a store that was deleted).
+func reproLostStore(t *testing.T, recs []Record) Ops {
 	t.Helper()
 	o := newOps(t)
-	_, err := Pack(reproRecords(), o.P.CorpusDir)
-	require.NoError(t, err)
+	seedCorpus(t, o, recs)
 	requireNoFile(t, o.P.DBPath)
-	requireNoFile(t, o.P.DataJSON)
-	requireNoFile(t, o.P.TmpJSON)
 	return o
 }
 
-func TestCacheLossRepro_OpenCreatesMissingDatabase(t *testing.T) {
-	// REPRO-PIN: Open does not fail for a missing file; it creates an empty cache.
-	o := newOps(t)
-	requireNoFile(t, o.P.DBPath)
-
-	s, err := Open(o.P.DBPath)
-	require.NoError(t, err)
-	defer s.Close()
-
-	requireFile(t, o.P.DBPath)
-	n, err := s.Count()
-	require.NoError(t, err)
-	assert.Equal(t, 0, n)
-	t.Logf("Open on a missing path succeeded silently and created %s with %d rows", o.P.DBPath, n)
-}
-
-func TestCacheLossRepro_ReadOpsCreateMissingDatabase(t *testing.T) {
-	// REPRO-PIN: read-only operations also create the cache as a side effect.
+func TestCacheLossRepro_ReadOpsImportFromCorpus(t *testing.T) {
+	// Fixed (R4): a missing work store is filled from the corpus and never read as empty.
 	t.Run("list", func(t *testing.T) {
-		o := newOps(t)
-		requireNoFile(t, o.P.DBPath)
+		o := reproLostStore(t, reproRecords())
 		res, err := o.List(flagsOf(t, ListFlags))
 		require.NoError(t, err)
-		assert.Equal(t, 0, res["total"])
+		assert.Equal(t, 2, res["total"])
 		requireFile(t, o.P.DBPath)
-		t.Logf("list on a missing cache: total=%v and the database file was created", res["total"])
 	})
 	t.Run("get", func(t *testing.T) {
-		o := newOps(t)
-		requireNoFile(t, o.P.DBPath)
-		_, err := o.Get(flagsOf(t, GetFlags, "--uuid", reproMissingUUID))
-		require.Error(t, err)
-		assert.Equal(t, 1, CodeOf(err))
-		assert.Contains(t, err.Error(), "item not found")
-		assert.NotContains(t, strings.ToLower(err.Error()), "cache")
-		requireFile(t, o.P.DBPath)
-		t.Logf("get on a missing cache: %v (exit code %d); the database file was created", err, CodeOf(err))
+		recs := reproRecords()
+		o := reproLostStore(t, recs)
+		res, err := o.Get(flagsOf(t, GetFlags, "--uuid", recs[0].UUID))
+		require.NoError(t, err)
+		assert.Equal(t, recs[0].Title, res["item"].(Item).Title)
 	})
 	t.Run("status", func(t *testing.T) {
-		o := newOps(t)
-		requireNoFile(t, o.P.DBPath)
-		rep, err := o.StatusReport()
-		require.NoError(t, err)
-		assert.Equal(t, 0, rep.ItemCount)
-		assert.Contains(t, rep.Reasons, "corpus manifest missing")
+		o := reproLostStore(t, reproRecords())
+		rep := statusOf(t, o)
+		assert.Equal(t, 2, rep.ItemCount)
+		assert.False(t, rep.Dirty, "reasons: %v", rep.Reasons)
 		requireFile(t, o.P.DBPath)
-		t.Logf("status on a missing cache: item_count=%d reasons=%v", rep.ItemCount, rep.Reasons)
 	})
 }
 
-func TestCacheLossRepro_ReadRecordsTreatsMissingAsEmpty(t *testing.T) {
-	// REPRO-PIN: a missing array file is read as zero records, not as an error.
-	recs, err := ReadRecords(filepath.Join(t.TempDir(), "nope.json"))
-	require.NoError(t, err)
-	assert.Empty(t, recs)
-	t.Logf("ReadRecords on a missing file returned %d records and no error", len(recs))
-}
+func TestCacheLossRepro_PackRefusesWithoutWorkStore(t *testing.T) {
+	// Fixed (R5): the write-back refuses a missing work store, so no corpus file goes away.
+	o := reproLostStore(t, reproRecords())
+	before := listCorpusFiles(t, o.P.CorpusDir)
+	require.Len(t, before, 2)
 
-func TestCacheLossRepro_MergeWithoutDataWritesEmptyData(t *testing.T) {
-	// REPRO-PIN: merge treats a missing data/items.json as empty and writes "[]".
-	o := newOps(t)
-	_, err := o.Dump()
-	require.NoError(t, err)
-	requireNoFile(t, o.P.DataJSON)
-
-	res, err := o.Merge("")
-	require.NoError(t, err)
-	assert.Equal(t, true, res["data"].(map[string]any)["restored"])
-
-	raw, err := os.ReadFile(o.P.DataJSON)
-	require.NoError(t, err)
-	assert.Equal(t, "[]", strings.TrimSpace(string(raw)))
-	t.Logf("merge without data/items.json succeeded and wrote %q", strings.TrimSpace(string(raw)))
-}
-
-func TestCacheLossRepro_RestoreWithoutDataFails(t *testing.T) {
-	// REPRO-PIN: restore (unlike merge) fails when data/items.json is missing.
-	o := newOps(t)
-	_, err := o.Restore()
+	_, err := o.Pack()
 	require.Error(t, err)
-	assert.Equal(t, 1, CodeOf(err))
-	assert.Contains(t, err.Error(), "data/items.json not found")
+	assert.Contains(t, err.Error(), "work store not found")
 	requireNoFile(t, o.P.DBPath)
-	t.Logf("restore without data/items.json failed with exit code %d: %v", CodeOf(err), err)
+	assert.Equal(t, before, listCorpusFiles(t, o.P.CorpusDir))
 }
 
-func TestCacheLossRepro_PackAcceptsEmptyAndRemovesCorpusFiles(t *testing.T) {
-	// REPRO-PIN: Pack accepts zero records and removes every corpus file that is not in the input.
-	o := newOps(t)
-	itemsDir := filepath.Join(o.P.CorpusDir, "items")
-	_, err := Pack(reproRecords(), o.P.CorpusDir)
-	require.NoError(t, err)
-	require.Len(t, listJSON(t, itemsDir), 2)
+func TestCacheLossRepro_SyncOrderKeepsCorpus(t *testing.T) {
+	// Fixed (R5, verification 4): systematize runs status (which imports) and then pack.
+	// The corpus keeps both records and pack reports nothing removed.
+	o := reproLostStore(t, reproRecords())
+	statusOf(t, o)
 
-	res, err := Pack([]Record{}, o.P.CorpusDir)
-	require.NoError(t, err)
-	assert.Equal(t, 2, res.Removed)
-	assert.Equal(t, 0, res.ItemCount)
-	assert.Empty(t, listJSON(t, itemsDir))
-	t.Logf("Pack with zero records removed %d corpus files without an error", res.Removed)
-
-	// Ops.Pack only checks that data/items.json exists; its content may be empty.
-	_, err = Pack(reproRecords(), o.P.CorpusDir)
-	require.NoError(t, err)
-	require.NoError(t, WriteRecords(o.P.DataJSON, []Record{}))
 	out, err := o.Pack()
 	require.NoError(t, err)
-	assert.Equal(t, 2, out["data"].(PackResult).Removed)
-	assert.Empty(t, listJSON(t, itemsDir))
-	t.Logf("Ops.Pack with an empty data/items.json removed %d corpus files", out["data"].(PackResult).Removed)
+	res := out["data"].(WriteBackResult)
+	assert.Equal(t, 0, res.Removed)
+	assert.Equal(t, 0, res.Written, "an unchanged store writes nothing")
+	assert.Len(t, listCorpusFiles(t, o.P.CorpusDir), 2)
+}
 
-	// A missing data/items.json is the only input that Ops.Pack refuses.
-	require.NoError(t, os.Remove(o.P.DataJSON))
+func TestCacheLossRepro_UnimportedStoreCannotPack(t *testing.T) {
+	// Fixed (R5): a store that exists but was never imported has no base; pack refuses it.
+	o := reproLostStore(t, reproRecords())
+	s, err := Open(o.P.DBPath)
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+
 	_, err = o.Pack()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "data/items.json not found")
+	assert.Contains(t, err.Error(), "not imported")
+	assert.Len(t, listCorpusFiles(t, o.P.CorpusDir), 2)
 }
 
-func TestCacheLossRepro_PipelineOnLostCacheEmptiesCorpus(t *testing.T) {
-	// REPRO-PIN: status, distill, dump, merge and pack, as systematize runs them, empty the corpus
-	// when the cache and data/items.json are missing.
-	o := reproLostCache(t)
-	itemsDir := filepath.Join(o.P.CorpusDir, "items")
-	require.Len(t, listJSON(t, itemsDir), 2)
+func TestCacheLossRepro_CorruptCorpusLeavesNoStore(t *testing.T) {
+	// Fixed (R4): an import that fails leaves no work store behind, so the next run
+	// tries the import again instead of reusing an empty database.
+	o := newOps(t)
+	writeManifestVersion(t, o.P.CorpusDir, FormatVersion)
+	writeRawAt(t, o.P.CorpusDir, shardRelOf(t, uuidN(1)), []byte("not json"))
 
-	rep, err := o.StatusReport()
-	require.NoError(t, err)
-	assert.True(t, rep.Dirty)
-	assert.Equal(t, 0, rep.ItemCount)
-	assert.Contains(t, rep.Reasons, "db content differs from corpus")
+	_, err := o.Status()
+	require.Error(t, err)
+	requireNoFile(t, o.P.DBPath)
+}
 
-	_, err = o.Distill()
-	require.NoError(t, err)
-	_, err = o.Dump()
-	require.NoError(t, err)
-	_, err = o.MergeResult("")
-	require.NoError(t, err)
-	out, err := o.Pack()
-	require.NoError(t, err)
+func TestCacheLossRepro_DamagedFormat1IsRecovered(t *testing.T) {
+	// Verification 16: v0.9.4 left a format_version 1 manifest with no chunks, next to the
+	// record files. The first run migrates the corpus, and every record is recovered.
+	o := newOps(t)
+	var notes []string
+	o.Notes = &notes
+	recs := reproRecords()
+	writeDamagedFormat1(t, o.P.CorpusDir, recs)
 
-	removed := out["data"].(PackResult).Removed
-	assert.Equal(t, 2, removed)
-	assert.Empty(t, listJSON(t, itemsDir))
-	recs, _, err := ReadCorpus(o.P.CorpusDir)
-	require.NoError(t, err)
-	assert.Empty(t, recs)
-	t.Logf("pipeline on a lost cache: status dirty=%v item_count=%d; pack removed %d of 2 corpus files; corpus now holds %d records",
-		rep.Dirty, rep.ItemCount, removed, len(recs))
+	rep := statusOf(t, o)
+	assert.Equal(t, 2, rep.ItemCount, "the orphan record files are read, not lost")
+	assert.False(t, rep.Dirty, "reasons: %v", rep.Reasons)
+	assert.Contains(t, strings.Join(notes, "\n"), "migrated from format_version 1 to 3")
+	for _, r := range recs {
+		requireFile(t, filepath.Join(o.P.CorpusDir, filepath.FromSlash(shardRelOf(t, r.UUID))))
+	}
+	assert.Empty(t, listCorpusFilesAtTop(t, o.P.CorpusDir))
 }
 
 func TestCacheLossRepro_CorruptDatabaseFails(t *testing.T) {
@@ -221,26 +166,6 @@ func TestCacheLossRepro_CorruptDatabaseFails(t *testing.T) {
 	after, readErr := os.ReadFile(o.P.DBPath)
 	require.NoError(t, readErr)
 	assert.Equal(t, garbage, after)
-	t.Logf("Open on a corrupt database failed: %v", err)
-}
-
-func TestCacheLossRepro_UnpackRestoreRecovers(t *testing.T) {
-	// REPRO-PIN (control): unpack followed by restore rebuilds the cache from the corpus without losing anything.
-	o := reproLostCache(t)
-	itemsDir := filepath.Join(o.P.CorpusDir, "items")
-
-	_, err := o.Unpack()
-	require.NoError(t, err)
-	res, err := o.Restore()
-	require.NoError(t, err)
-	assert.Equal(t, 2, res["data"].(map[string]any)["restored"])
-
-	rep, err := o.StatusReport()
-	require.NoError(t, err)
-	assert.False(t, rep.Dirty, "reasons: %v", rep.Reasons)
-	assert.Equal(t, 2, rep.ItemCount)
-	assert.Len(t, listJSON(t, itemsDir), 2)
-	t.Logf("unpack and restore on a lost cache: dirty=%v item_count=%d corpus files=%d", rep.Dirty, rep.ItemCount, len(listJSON(t, itemsDir)))
 }
 
 func TestCacheLossRepro_LockedDatabaseFails(t *testing.T) {

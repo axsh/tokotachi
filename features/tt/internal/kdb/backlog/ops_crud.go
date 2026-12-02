@@ -1,6 +1,9 @@
 package backlog
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/axsh/tokotachi/features/tt/internal/kdb/paths"
@@ -11,6 +14,16 @@ import (
 // error (an *OpError carries the exit code and optional extra JSON members).
 type Ops struct {
 	P paths.Paths
+	// Notes collects messages for the caller, such as a migration that ran or a
+	// work store that was imported. It may be nil, in which case they are dropped.
+	Notes *[]string
+}
+
+// note appends a message to Notes when the caller collects them.
+func (o Ops) note(format string, args ...any) {
+	if o.Notes != nil {
+		*o.Notes = append(*o.Notes, fmt.Sprintf(format, args...))
+	}
 }
 
 // Flag names accepted by each CRUD op.
@@ -26,11 +39,91 @@ var (
 	ListFlags    = []string{"phase", "branch", "state", "kind", "match", "include-closed", "limit", "offset", "sort", "order"}
 )
 
+// migrate upgrades the corpus to the current layout when it is in an older one.
+func (o Ops) migrate() error {
+	rep, err := MigrateCorpus(o.P.CorpusDir)
+	if err != nil {
+		return err
+	}
+	if rep != nil {
+		o.note("corpus migrated from format_version %d to %d (%d records; %d files written, %d old files removed)",
+			rep.FromFormat, FormatVersion, rep.Records, rep.Written, rep.Removed)
+	}
+	return nil
+}
+
+// openStore migrates the corpus if needed and opens the work store. A work store
+// that is missing or was never imported is filled from the corpus first. It is never
+// created empty: when the corpus cannot be read, the failed import leaves no store.
 func (o Ops) openStore() (*Store, error) {
 	if o.P.DBPath == "" {
 		return nil, usageErr("cannot resolve the backlog database path (set BL_DB_PATH or fix the registry entry)")
 	}
-	return Open(o.P.DBPath)
+	if err := o.migrate(); err != nil {
+		return nil, err
+	}
+	existed := fileExists(o.P.DBPath)
+	s, err := Open(o.P.DBPath)
+	if err != nil {
+		return nil, err
+	}
+	imported, err := s.Imported()
+	if err != nil {
+		s.Close()
+		return nil, bizErr("database error: %v", err)
+	}
+	if imported {
+		return s, nil
+	}
+	recs, hash, err := ReadCorpusOrNew(o.P.CorpusDir)
+	if err != nil {
+		s.Close()
+		if !existed {
+			removeEmptyStore(o.P.DBPath)
+		}
+		return nil, err
+	}
+	if err := s.ImportRecords(recs, o.P.Branch, hash); err != nil {
+		s.Close()
+		if !existed {
+			removeEmptyStore(o.P.DBPath)
+		}
+		return nil, bizErr("database error: %v", err)
+	}
+	o.note("work store imported from the corpus: %d records (branch %s)", len(recs), o.P.Branch)
+	return s, nil
+}
+
+// openExistingStore opens a work store without importing it. It is used by the
+// write-back, which must never run against a store that has no base.
+func (o Ops) openExistingStore() (*Store, error) {
+	if o.P.DBPath == "" {
+		return nil, usageErr("cannot resolve the backlog database path (set BL_DB_PATH or fix the registry entry)")
+	}
+	if !fileExists(o.P.DBPath) {
+		return nil, bizErr("work store not found: %s (run tt kdb backlog status first)", o.P.DBPath)
+	}
+	s, err := Open(o.P.DBPath)
+	if err != nil {
+		return nil, err
+	}
+	imported, err := s.Imported()
+	if err != nil {
+		s.Close()
+		return nil, bizErr("database error: %v", err)
+	}
+	if !imported {
+		s.Close()
+		return nil, bizErr("work store is not imported: %s (run tt kdb backlog status first)", o.P.DBPath)
+	}
+	return s, nil
+}
+
+// removeEmptyStore deletes a work store file that a failed import created, and its
+// folder when that is empty. Errors are ignored: the file was never valid anyway.
+func removeEmptyStore(dbPath string) {
+	_ = os.Remove(dbPath)
+	_ = os.Remove(filepath.Dir(dbPath))
 }
 
 // selector is a validated item selector: a uuid, a file_name, a table position

@@ -67,7 +67,7 @@ func registerKdbHelp() {
 	))
 	clihelp.Register("kdb-track systematize", page(
 		"tt kdb-track systematize",
-		"For every dirty KDB (status dirty or corpus git changes), run distill, dump, merge, then pack. Reports corpus paths to `git add`.",
+		"For every dirty KDB (status dirty or corpus git changes), run its sync steps: a delegated KDB runs distill, dump, merge, then pack; the builtin `backlog` runs pack only (its status imports the corpus into the work store). Reports corpus paths to `git add`.",
 		"After knowledge changes, before committing corpus updates.",
 		"Do not use to commit; this command never runs `git add` or `git commit`.",
 		"git and (for delegated KDBs) bash available. Optional `--id <id>` limits the run to one KDB.",
@@ -93,7 +93,7 @@ func registerKdbHelp() {
 		"When you need status/distill/dump/merge/pack for a specific KDB.",
 		"Do not use to iterate all KDBs; use `tt kdb-track`.",
 		"Registry entry for `<id>` (built-in backlog is always available even without a registry file). Non-builtin KDBs need `bash` on PATH. Flags: `--workspace`, `--registry`, `--kdb-root`, `--prefer` (merge).",
-		"Operations: status, distill, dump, merge, pack. The builtin `backlog` runs inside tt and has more operations (`tt kdb backlog <op>`, see `tt help kdb backlog`); other ids run the registry `*_cmd` (full command lines with arguments allowed) and their stdout is passed through (JSON when the command emits JSON).\n"+json,
+		"Operations: status, distill, dump, merge, pack for registry KDBs. The builtin `backlog` runs inside tt with its own operations (`tt kdb backlog <op>`, see `tt help kdb backlog`: status and pack are its sync steps); other ids run the registry `*_cmd` (full command lines with arguments allowed) and their stdout is passed through (JSON when the command emits JSON).\n"+json,
 		"0 success\n1 operation failed\n2 usage error (unknown id or operation)",
 		"`tt help kdb backlog`\n`tt help kdb-track`",
 	))

@@ -252,8 +252,8 @@ func StatusAll(ctx context.Context, workspace, kdbRoot string, f *registry.File)
 	return statuses, anyFail
 }
 
-// Systematize runs distill->dump->merge->pack for every dirty entry
-// (or only onlyID when non-empty). All targeted entries are processed;
+// Systematize synchronizes every dirty entry (or only onlyID when non-empty): a
+// delegated KDB runs distill, dump, merge and pack; the builtin backlog runs pack. All targeted entries are processed;
 // the exit code is 1 when any entry failed, 2 when onlyID is unknown, else 0.
 func Systematize(ctx context.Context, workspace, kdbRoot string, f *registry.File, onlyID string) (SystematizeResult, int) {
 	res := SystematizeResult{OK: true, AddCandidates: []string{}, Entries: []EntrySystematize{}}
@@ -312,6 +312,8 @@ func systematizeEntry(ctx context.Context, workspace, kdbRoot string, e registry
 		return r
 	}
 
+	// The builtin backlog synchronizes with pack alone: its work store is imported
+	// by the status step above and written back here. A delegated KDB runs all four.
 	stages := []struct {
 		name string
 		cmd  string
@@ -323,6 +325,7 @@ func systematizeEntry(ctx context.Context, workspace, kdbRoot string, e registry
 	}
 	var p paths.Paths
 	if builtin.IsBuiltin(e.ID) {
+		stages = stages[3:]
 		p, err = paths.ForEntry(paths.InputFromEnv(workspace, "", kdbRoot), e)
 		if err != nil {
 			r.Stage, r.Error = "paths", err.Error()
@@ -332,7 +335,7 @@ func systematizeEntry(ctx context.Context, workspace, kdbRoot string, e registry
 	for _, s := range stages {
 		var runErr error
 		if builtin.IsBuiltin(e.ID) {
-			runErr = builtin.Op(ctx, s.name, p, "")
+			runErr = builtin.Op(ctx, s.name, p)
 		} else {
 			_, runErr = delegate.Run(ctx, workspace, s.cmd)
 		}

@@ -19,7 +19,7 @@ var kdbPipelineOps = []string{"status", "distill", "dump", "merge", "pack"}
 var kdbCmd = &cobra.Command{
 	Use:                "kdb <id> <operation> [args...]",
 	Short:              "Run an operation on one registered knowledge DB",
-	Long:               "Dispatch status/distill/dump/merge/pack to the builtin backlog implementation or to the registry command of other knowledge DBs.",
+	Long:               "Dispatch status/distill/dump/merge/pack to the registry command of a knowledge DB. The builtin backlog owns its operations: it is run with `tt kdb backlog <op>` (see `tt help kdb backlog`).",
 	DisableFlagParsing: true,
 	SilenceUsage:       true,
 	SilenceErrors:      true,

@@ -2,7 +2,6 @@ package backlog
 
 import (
 	"database/sql"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -189,22 +188,6 @@ func TestStore_ReplaceRecordsAssignsLocalIDs(t *testing.T) {
 	}
 	assert.Error(t, s.ReplaceRecords([]Record{mk("b", "x", "2026-01-01"), mk("b", "X", "2026-01-02")}),
 		"duplicate file_name is rejected by the database as well")
-}
-
-func TestStore_DumpJSONRoundTrip(t *testing.T) {
-	s := openTemp(t)
-	items := []Item{mkItem("p", "b", "001", "a-file", "a <b> & c"), mkItem("p", "b", "002", "b-file", "日本語")}
-	require.NoError(t, s.ReplaceAll(items))
-	out := filepath.Join(t.TempDir(), "tmp", "items.json")
-	n, err := s.DumpJSON(out)
-	require.NoError(t, err)
-	assert.Equal(t, 2, n)
-	raw, err := os.ReadFile(out)
-	require.NoError(t, err)
-	assert.NotContains(t, string(raw), "local_id", "the table primary key is never dumped")
-	back, err := ReadRecords(out)
-	require.NoError(t, err)
-	assert.Equal(t, SortRecords(RecordsOf(items)), back)
 }
 
 func TestSchemaEmbedded(t *testing.T) {

@@ -23,8 +23,7 @@ func init() {
 // kdbBacklogOps lists every `tt kdb backlog <op>`.
 var kdbBacklogOps = []string{
 	"add", "list", "get", "update", "resolve",
-	"status", "distill", "dump", "merge", "pack", "unpack", "restore",
-	"import-md", "migrate-uuids",
+	"status", "pack", "import-md", "migrate-uuids",
 }
 
 func isBacklogOp(op string) bool {
@@ -70,10 +69,6 @@ func runKdbBacklog(cmd *cobra.Command, a kdbArgs) error {
 		op = a.positions[1]
 		opArgs = append(opArgs, a.positions[2:]...)
 	}
-	// parseKdbArgs consumed --prefer; merge needs it back.
-	if a.prefer != "" {
-		opArgs = append(opArgs, "--prefer", a.prefer)
-	}
 
 	if op == "" || isHelpToken(op) {
 		printBacklogHelp(out, "")
@@ -104,11 +99,9 @@ func runKdbBacklog(cmd *cobra.Command, a kdbArgs) error {
 		flags, positional, perr = backlog.ParseFlags(backlog.ResolveFlags, opArgs)
 	case "list":
 		flags, positional, perr = backlog.ParseFlags(backlog.ListFlags, opArgs)
-	case "merge":
-		flags, positional, perr = backlog.ParseFlags([]string{"prefer"}, opArgs)
 	case "migrate-uuids":
 		flags, positional, perr = backlog.ParseFlags([]string{"in", "out"}, opArgs)
-	default: // status distill dump pack unpack restore import-md
+	default: // status pack import-md
 		flags, positional, perr = backlog.ParseFlags(nil, opArgs)
 	}
 	if perr != nil {
@@ -130,7 +123,8 @@ func runKdbBacklog(cmd *cobra.Command, a kdbArgs) error {
 	if err != nil {
 		return jsonout.Fail(errOut, hint, jsonout.CodeBusiness, err.Error(), nil)
 	}
-	ops := backlog.Ops{P: p}
+	var notes []string
+	ops := backlog.Ops{P: p, Notes: &notes}
 
 	var fields map[string]any
 	switch op {
@@ -146,26 +140,23 @@ func runKdbBacklog(cmd *cobra.Command, a kdbArgs) error {
 		fields, err = ops.List(flags)
 	case "status":
 		fields, err = ops.Status()
-	case "distill":
-		fields, err = ops.Distill()
-	case "dump":
-		fields, err = ops.Dump()
-	case "merge":
-		// Conflicts are not a CLI failure: exit 0 with restored=false and conflict_count>0.
-		fields, err = ops.Merge(flags.Get("prefer"))
 	case "pack":
 		fields, err = ops.Pack()
-	case "unpack":
-		fields, err = ops.Unpack()
-	case "restore":
-		fields, err = ops.Restore()
 	case "import-md":
 		fields, err = ops.ImportMD(positional)
 	case "migrate-uuids":
 		fields, err = ops.MigrateUUIDs(flags)
 	}
+	// Notes (a migration that ran, an import from the corpus) go to stderr even when the
+	// operation fails, so the user sees what changed on disk before the failure.
+	for _, n := range notes {
+		fmt.Fprintf(errOut, "tt kdb backlog: %s\n", n)
+	}
 	if err != nil {
 		return backlogFail(errOut, hint, err)
+	}
+	if len(notes) > 0 {
+		fields["notes"] = notes
 	}
 	return jsonout.OK(out, fields)
 }

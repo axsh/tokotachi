@@ -299,18 +299,111 @@ func (s *Store) inTx(deleteFirst bool, items []Item) error {
 	return tx.Commit()
 }
 
-// DumpJSON writes all records (without local_id) as one compact JSON array line to path.
-func (s *Store) DumpJSON(path string) (int, error) {
-	items, err := s.ListAll()
+// ImportRecords replaces the whole work store with recs, in one transaction. It
+// assigns the table positions (AssignLocalIDs), stores the base (uuid to RecordHash of
+// recs), and records the branch name, the corpus content hash and imported=1. On
+// any error nothing changes, so a failed import leaves the store un-imported.
+func (s *Store) ImportRecords(recs []Record, branch, corpusHash string) error {
+	tx, err := s.db.Begin()
 	if err != nil {
-		return 0, err
+		return err
 	}
-	data, err := CompactRecordArrayBytes(RecordsOf(items))
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	for _, table := range []string{"items", "base", "meta"} {
+		if _, err := tx.Exec("DELETE FROM " + table); err != nil {
+			return err
+		}
+	}
+	stmt, err := tx.Prepare("INSERT INTO items (" + colList + ") VALUES (" + placeholders + ")")
 	if err != nil {
-		return 0, err
+		return err
 	}
-	if err := writeFileBytes(path, data); err != nil {
-		return 0, err
+	defer stmt.Close()
+	for _, it := range SortItems(AssignLocalIDs(recs)) {
+		if _, err := stmt.Exec(itemArgs(it)...); err != nil {
+			return err
+		}
 	}
-	return len(items), nil
+	if err := insertBase(tx, recordHashes(recs)); err != nil {
+		return err
+	}
+	for k, v := range map[string]string{"branch": branch, "corpus_hash": corpusHash, "imported": "1"} {
+		if _, err := tx.Exec("INSERT INTO meta (key, value) VALUES (?, ?)", k, v); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Imported reports whether the work store completed an import (meta imported=1).
+// A store that was only created, or whose import failed, is not imported.
+func (s *Store) Imported() (bool, error) {
+	v, err := s.Meta("imported")
+	return v == "1", err
+}
+
+// Meta returns the value stored under key in the meta table, "" when absent.
+func (s *Store) Meta(key string) (string, error) {
+	var v string
+	err := s.db.QueryRow("SELECT value FROM meta WHERE key = ?", key).Scan(&v)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return v, err
+}
+
+// BaseHashes returns the base table: uuid (lower-cased) to the content hash the
+// record had when it was imported or last written back.
+func (s *Store) BaseHashes() (map[string]string, error) {
+	rows, err := s.db.Query("SELECT uuid, hash FROM base")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var u, h string
+		if err := rows.Scan(&u, &h); err != nil {
+			return nil, err
+		}
+		out[u] = h
+	}
+	return out, rows.Err()
+}
+
+// SetBase replaces the base table with hashes, in one transaction. It is called
+// after a successful write-back, so the next write-back compares against the state
+// the corpus now holds.
+func (s *Store) SetBase(hashes map[string]string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	if _, err := tx.Exec("DELETE FROM base"); err != nil {
+		return err
+	}
+	if err := insertBase(tx, hashes); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// insertBase writes hashes into the base table; keys are lower-cased uuids.
+func insertBase(tx *sql.Tx, hashes map[string]string) error {
+	for u, h := range hashes {
+		if _, err := tx.Exec("INSERT INTO base (uuid, hash) VALUES (?, ?)", strings.ToLower(u), h); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// recordHashes maps every record's lower-cased uuid to its RecordHash.
+func recordHashes(recs []Record) map[string]string {
+	out := make(map[string]string, len(recs))
+	for _, r := range recs {
+		out[strings.ToLower(r.UUID)] = RecordHash(r)
+	}
+	return out
 }

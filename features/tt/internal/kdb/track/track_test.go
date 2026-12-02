@@ -46,11 +46,6 @@ func (f *fakeBuiltin) step(name string) error {
 	}
 	return nil
 }
-func (f *fakeBuiltin) Distill(context.Context, paths.Paths) error { return f.step("distill") }
-func (f *fakeBuiltin) Dump(context.Context, paths.Paths) error    { return f.step("dump") }
-func (f *fakeBuiltin) Merge(context.Context, paths.Paths, string) error {
-	return f.step("merge")
-}
 func (f *fakeBuiltin) Pack(context.Context, paths.Paths) error { return f.step("pack") }
 
 func entryFor(id, statusCmd string) registry.Entry {
@@ -238,7 +233,7 @@ func TestSystematize_DirtyBuiltinRunsPipeline(t *testing.T) {
 	res, code := Systematize(context.Background(), ws, "", twoEntryFile(), "")
 	assert.Equal(t, 0, code)
 	assert.True(t, res.OK)
-	assert.Equal(t, []string{"distill", "dump", "merge", "pack"}, fb.calls)
+	assert.Equal(t, []string{"pack"}, fb.calls, "the builtin backlog synchronizes with pack alone")
 	assert.Equal(t, []string{"features/backlog/corpus"}, res.AddCandidates)
 	require.Len(t, res.Entries, 2)
 	assert.Equal(t, "systematized", res.Entries[0].Action)
@@ -260,7 +255,7 @@ func TestSystematize_GitDirtyDelegate(t *testing.T) {
 
 func TestSystematize_FailureContinuesAndExits1(t *testing.T) {
 	requireTools(t)
-	fb := &fakeBuiltin{dirty: true, failStep: "dump"}
+	fb := &fakeBuiltin{dirty: true, failStep: "pack"}
 	builtin.RegisterBacklog(fb, fb)
 	t.Cleanup(func() { builtin.RegisterBacklog(nil, nil) })
 
@@ -272,10 +267,10 @@ func TestSystematize_FailureContinuesAndExits1(t *testing.T) {
 	assert.False(t, res.OK)
 	require.Len(t, res.Entries, 2)
 	assert.False(t, res.Entries[0].OK)
-	assert.Equal(t, "dump", res.Entries[0].Stage)
+	assert.Equal(t, "pack", res.Entries[0].Stage)
 	assert.True(t, res.Entries[1].OK, "designdb must still be processed")
 	assert.Equal(t, []string{"features/designdb/corpus"}, res.AddCandidates)
-	assert.Equal(t, []string{"distill", "dump"}, fb.calls, "stages after failure must not run")
+	assert.Equal(t, []string{"pack"}, fb.calls, "the builtin backlog has no stage before pack")
 }
 
 func TestSystematize_OnlyID(t *testing.T) {
