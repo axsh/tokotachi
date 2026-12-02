@@ -8,10 +8,10 @@ func init() {
 
 func registerKdbBacklogHelp() {
 	const emb = "The backlog runs inside tt with an embedded SQLite engine; no sqlite3 CLI and no Python are required."
-	const jsonNote = "Success: one JSON object on stdout (`{\"ok\":true,...}`). Failure: `{\"ok\":false,\"error\":\"...\",\"help\":\"tt kdb backlog <op> help\"}` on stdout."
+	const jsonNote = "Success: one JSON object on stdout (`{\"ok\":true,...}`). Failure: `{\"ok\":false,\"error\":\"...\",\"help\":\"tt kdb backlog <op> help\"}` on stderr (stdout stays empty)."
 	const wsFlags = "Common flags: `--workspace DIR`, `--registry FILE`. Environment overrides: `BL_ROOT`, `BL_DATA_DIR`, `BL_DB_PATH`, `BL_CORPUS_DIR`, `BL_BRANCH` (branch name of the work store, tests only), `BL_TODAY` (YYYY-MM-DD, tests only)."
 	const pre = "Built-in backlog (always registered; optional override in `{workspace}/shared/kdb/registry.yaml` or `--registry`). Help pages need neither the registry nor the database. "
-	const layout = "Layout: the shared corpus is `shared/kdb/backlog/corpus/` (Git) with one file per record at `items/<aa>/<bb>/<uuid>.json`, where `aa` and `bb` are the first four hex digits of the uuid. Each branch has its own work store `shared/kdb/backlog/data/<branch-id>/backlog.sqlite` (gitignored). `<branch-id>` is the branch name with every character outside letters, digits, dot, underscore and hyphen replaced by `-`, cut to 64 bytes, and followed by `-` and 8 hex digits of its SHA-256. "
+	const layout = "Layout: the shared corpus is `shared/kdb/backlog/corpus/` (Git) with one file per record at `items/<aa>/<bb>/<uuid>.json`, where `aa` and `bb` are the first four hex digits of the uuid. Each branch has its own work store `shared/kdb/backlog/data/<branch-id>/backlog.sqlite` (gitignored). `<branch-id>` is the branch name with every character outside letters, digits, dot, underscore and hyphen replaced by `-` (a leading dot is replaced too), cut to 64 bytes, and followed by `-` and 8 hex digits of its SHA-256. "
 	exCRUD := "0 success\n1 item not found, key exists, or database error\n2 usage error (missing/invalid flag)"
 	exSync := "0 success\n1 corpus missing or corrupt, work store missing or not imported, or database error\n2 usage error (invalid flag)"
 
@@ -85,7 +85,7 @@ func registerKdbBacklogHelp() {
 		"tt kdb backlog status",
 		"Report how the work store of this branch differs from its base (the state at the last import or write-back) and from the shared corpus, so you know whether `pack` will change the corpus.",
 		"Before committing, after pulling, and as the status of the registry entry (`tt kdb-track status-all`).",
-		"It changes files only when it must: it upgrades an older corpus layout, and it imports the corpus into a missing or never-imported work store. It never writes the corpus.",
+		"It changes files only when it must: it upgrades an older corpus layout, and it imports the corpus into a missing or never-imported work store. It writes the corpus only to upgrade an older corpus layout; in every other case it leaves the corpus untouched.",
 		pre+"The first run after an upgrade migrates an older corpus layout (format_version 1 or 2) to format_version 3 and reports it under `notes`. "+emb,
 		"`tt kdb backlog status`\n`added` counts items that are not in the base, `changed` counts items whose content differs from the base, and `deleted` counts base items that are no longer in the work store. `dirty` is true when one of them is above zero. `corpus_changed_since_import` is true when the corpus content differs from the content at the last import: the work store does not follow such a change by itself, so re-create the work store (delete its folder under `shared/kdb/backlog/data/`) to take it over.\n`warnings` lists files of the former layout (`data/items.json`, `data/backlog.sqlite`) that this version neither reads nor deletes.\nSuccess: `{\"ok\":true,\"data\":{\"dirty\":bool,\"item_count\":N,\"added\":N,\"changed\":N,\"deleted\":N,\"corpus_hash\":\"...\",\"db_hash\":\"...\",\"corpus_changed_since_import\":bool,\"reasons\":[...],\"warnings\":[...]}}`. Notes about a migration or an import are printed on stderr and listed under `notes`.\n"+layout+"\n"+wsFlags,
 		"0 success (whether or not dirty)\n1 corpus or database error\n2 usage error",

@@ -8,7 +8,7 @@ func init() {
 
 func registerKdbHelp() {
 	exTrack := "0 success\n1 business failure (registry unreadable or at least one entry failed)\n2 usage error (unknown id, bad argument)"
-	json := "Output is JSON on stdout (first line). On failure: `{\"ok\":false,\"error\":\"...\",\"help\":\"<command> help\"}`. No Python or sqlite3 CLI is required."
+	json := "Output is JSON on stdout (first line). On failure the JSON `{\"ok\":false,\"error\":\"...\",\"help\":\"<command> help\"}` is written to stderr and stdout stays empty. No Python or sqlite3 CLI is required."
 	wsFlags := "Persistent flags: `--workspace`, `--registry`, `--kdb-root` (default `shared/kdb`; env `KDB_ROOT`)."
 
 	clihelp.Register("kdb-track", page(
@@ -59,7 +59,7 @@ func registerKdbHelp() {
 		"tt kdb-track status-all",
 		"Run status for every registered KDB (builtin for backlog, registry `status_cmd` for others) and aggregate the results.",
 		"To learn which KDBs are dirty before systematizing.",
-		"Do not use to modify data; status is read-only.",
+		"Do not use to modify data. Status only reads, except that the builtin `backlog` imports the corpus into a missing work store and upgrades an older corpus layout when it runs.",
 		"`bash` on PATH for delegated KDBs (Git Bash on Windows).",
 		"`tt kdb-track status-all`\nSuccess: `{\"ok\":true,\"statuses\":[{id,ok,dirty,output}]}`. All entries are processed even when one fails; on any failure `ok` is false, `statuses` is still present, and the exit code is 1.\n"+json,
 		exTrack,
@@ -93,7 +93,7 @@ func registerKdbHelp() {
 		"When you need status/distill/dump/merge/pack for a specific KDB.",
 		"Do not use to iterate all KDBs; use `tt kdb-track`.",
 		"Registry entry for `<id>` (built-in backlog is always available even without a registry file). Non-builtin KDBs need `bash` on PATH. Flags: `--workspace`, `--registry`, `--kdb-root`, `--prefer` (merge).",
-		"Operations: status, distill, dump, merge, pack for registry KDBs. The builtin `backlog` runs inside tt with its own operations (`tt kdb backlog <op>`, see `tt help kdb backlog`: status and pack are its sync steps); other ids run the registry `*_cmd` (full command lines with arguments allowed) and their stdout is passed through (JSON when the command emits JSON).\n"+json,
+		"Operations: status, distill, dump, merge, pack for registry KDBs (`unpack` and `restore` are not operations of `tt kdb`; a delegated KDB that needs them runs its own scripts). The builtin `backlog` runs inside tt with its own operations (`tt kdb backlog <op>`, see `tt help kdb backlog`: status and pack are its sync steps); other ids run the registry `*_cmd` (full command lines with arguments allowed) and their stdout is passed through (JSON when the command emits JSON).\n"+json,
 		"0 success\n1 operation failed\n2 usage error (unknown id or operation)",
 		"`tt help kdb backlog`\n`tt help kdb-track`",
 	))
