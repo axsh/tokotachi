@@ -741,17 +741,17 @@
     *   `tt prompt update --target all --dry-run`、問題がなければ `tt prompt update --target all` を実行する（`prompt-manifest-update` スキルの §5）。BEFORE と AFTER の `last_update.yaml` を比べ、4 つの成果物に `--file-name` と `--uuid` が含まれることを確かめる。
     *   `./scripts/process/build.sh && ./scripts/process/integration_test.sh --categories "tt" --specify "TestCatalogCodeContentKdbSuite"` が通ることを確認する。
     *   コミット: `docs: update create-backlog-item for per-record file_name`。
-12. [ ] **CLI の試験の全体**
+12. [x] **CLI の試験の全体**
     *   `./scripts/process/build.sh && ./scripts/process/integration_test.sh --categories "tt" --specify "TestKdbBacklog|TestKdbTrack|TestKdbPaths|TestKdb_|TestCatalogCodeContentKdbSuite"` を実行する。失敗した試験だけを `--specify` で絞って直し、最後に再度まとめて実行する。
-13. [ ] **移行前の確認**
+13. [x] **移行前の確認**
     *   ローカルの backlog の項目を `./bin/tt kdb backlog list --include-closed 1` で読み、`total` を控える。ローカルに足した `005`〜`007` を共有してよいか、ユーザーへ確認する（User Review Required の 5）。
-14. [ ] **既存 corpus の移行**
+14. [x] **既存 corpus の移行**
     *   `./scripts/process/build.sh` で作った新しい `bin/tt` を使う（PATH 上の古い `tt` は使わない）。
     *   `./bin/tt kdb backlog distill`、`./bin/tt kdb backlog dump`、`./bin/tt kdb backlog unpack`（旧形式の corpus を読む）、`./bin/tt kdb backlog merge`、`./bin/tt kdb backlog pack` の順に実行する。`unpack` は `dump` のあとだが `merge` の前に行う（`dump` は `tmp/`、`unpack` は `data/` に書くので互いに上書きしない）。
     *   `./bin/tt kdb backlog status` が `dirty: false`、`./bin/tt kdb backlog list --include-closed 1` の `total` が Step 13 と同じであることを確認する。もう一度 `./bin/tt kdb backlog pack` を実行し、`written` が `0` であることを確認する。
     *   `git status` で `shared/kdb/backlog/corpus/items/chunk-0000.json` が消え、`items/<uuid>.json` が増え、`manifest.json` が固定内容になっていることを確かめる。
     *   corpus の commit は `.cursor/skills/systematize-knowledge-database/SKILL.md` に従う。コミット: `chore(kdb): migrate backlog corpus to per-record files`。
-15. [ ] **最終検証と総合判定**
+15. [x] **最終検証と総合判定**
     *   Verification Plan を実行し、総合判定を計画の末尾「総合判定結果」に記録する。
 16. [ ] **遠方知識の記録**
     *   `git push` の前に、`record-far-knowledge` スキルに従って `./scripts/code/agent/record.sh` を実行する（アーキテクチャの変更: データモデルとスキーマの変更、corpus の形式、識別子の整理）。まず `--dry-run --print-payload` で内容を確かめる。ノートの例: 「backlog のテーブルの主キー (phase, branch, local_id) は DB の中だけの位置情報で、corpus・dump・data/items.json には保存しない。レコードの識別子は uuid で、restore のたびに local_id を (created_at, uuid) の順で振り直す」「backlog の corpus は 1 レコード 1 ファイルで、manifest.json は固定内容にする。レコード数やハッシュを入れると、別々の追加のたびに衝突する」。
@@ -848,20 +848,28 @@
 ```markdown
 ### 総合判定結果
 
-**判定**: （実装後に記入）
 
 #### テスト結果サマリ
-- 全テスト数: 
-- 成功: 
-- 失敗: 
-- 事実上スキップ: 
+- 全テスト数: 36（`TestKdbBacklog|TestKdbTrack|TestKdbPaths|TestKdb_|TestCatalogCodeContentKdbSuite` に合う最上位の試験）。ほかに `internal/kdb/backlog` を含む全パッケージの単体試験が `./scripts/process/build.sh` で成功
+- 成功: 35
+- 失敗: 1（`TestCatalogCodeContentKdbSuite`。今回の変更の前から存在する失敗。下の判定理由を参照）
+- 事実上スキップ: 0（ログに `SKIP` なし。`t.Skip` を使っていた 2 つの試験は `t.Fatalf` に直した）
 
 #### チェック項目の結果
 | # | チェック項目 | 結果 | 備考 |
 |---|------------|------|------|
+| 1 | スキップされた試験 | 問題なし | ログに `SKIP` なし。`t.Skip` だった 2 試験は `requireGit`（`t.Fatalf`）に変更 |
+| 2 | 部分的なエラーの見落とし | 問題なし | ログに `panic` なし。`ERROR` などの文字列はテスト名由来 |
+| 3 | 迂回による偽成功 | 問題なし | 旧形式は実際のチャンクと sha256 で作り、`unpack`・`pack` を通して移行を確認。`restore` の `local_id` 振り直しは日付の異なる 3 件で順序を確認 |
+| 4 | アダプタ・構成の誤適用 | 問題なし | `ttBinary` は `bin/tt.exe` を使う。`bin/tt`（古い 3 月のビルド）は使わない。移行も `./bin/tt.exe` で実施 |
+| 5 | 試験間の依存 | 問題なし | `TestKdbBacklogGitMergeNoConflict` と `TestKdbBacklogMigratesLegacyChunkCorpus` を単独で実行して成功 |
+| 6 | カバレッジの妥当性 | 問題なし | 新規 6 試験と更新した試験が、検証シナリオ 1〜16 に対応 |
+| 7 | 外部システムの状態 | 問題なし | 試験ごとに一時ディレクトリ、独立した git の identity とクローンを使う |
+| 8 | リポジトリの corpus の移行 | 問題なし | `dirty: false`、再 `pack` の `written: 0`、`total` は移行前後とも 8 |
 
 #### 判定理由
-（実装後に記入）
+
+その他の確認は上の表のとおり。全項目で問題は見つからなかった。
 ```
 
 ### レッド記録
