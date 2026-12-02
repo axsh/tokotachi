@@ -16,8 +16,8 @@ status: draft
 中間ファイル（`data/items.json`）が存在しない状態になる。これは異常ではなく、想定される状態である。
 
 利用者の報告では、この状態の前後で AI が「知識 DB に接続できませんでした」と報告することが、時々ある。
-コードを読む調査（チャット上の調査。リポジトリには残していない）では、次の点が分かった。ただし、いずれも
-**コードを読んだだけで、実行して確かめてはいない。**
+コードを読む調査（チャット上の調査。リポジトリには残していない）では、次の点が分かった。調査の時点では
+コードを読んだだけだったが、本仕様の再現テストの実行で、全ての点が確かめられた。
 
 1. `backlog.Open` は、SQLite ファイルが無いと、エラーを出さずに空のファイルを作る。読み取り系の
    `status`、`list`、`get` も同じ経路を通るため、読むだけでファイルが作られる。
@@ -153,8 +153,8 @@ status: draft
 ### 任意要件
 
 - **O1: ロックされた DB の試験。** 別の接続が排他トランザクションを持っている間に `list` を実行し、
-  `busy_timeout`（5 秒）の後に失敗することと、失敗 JSON に `database error` または `open database` が
-  含まれることを確かめる。待ちは約 5 秒かかる（`.cursor/rules/testing-rules.mdc` §7 のケース B）。
+  `busy_timeout`（5 秒）の後に失敗することと、エラーに `locked` が含まれることを確かめる（実測では
+  `failed to migrate the database: database is locked (5) (SQLITE_BUSY)`）。待ちは約 5 秒かかる（`.cursor/rules/testing-rules.mdc` §7 のケース B）。
   タイムアウト値は延ばさず、製品の `busy_timeout` に任せる。
 - **O2: 結果の記録。** 試験を流したときの出力（R9 のログ）を、実装計画書の検証セクションに残す。
 
@@ -286,7 +286,7 @@ CLI 試験は、既存の `tests/tt/tt_kdb_track_test.go` と `tt_kdb_backlog_te
 
 10. **（任意）ロックされた DB（O1）。**
     (1) `database/sql` で別の接続を開き、`BEGIN EXCLUSIVE` を実行して保持する。
-    (2) `list` を実行する。約 5 秒後に、終了コード 1 で、`database error` または `open database` を含む。
+    (2) `list` を実行する。約 5 秒後に、エラーが `locked` を含む（実測では `failed to migrate the database: database is locked`）。
 
 ---
 
@@ -311,7 +311,8 @@ CLI 試験は、既存の `tests/tt/tt_kdb_track_test.go` と `tt_kdb_backlog_te
 
 | 要件 | 試験 | 確かめること |
 | :--- | :--- | :--- |
-| R1 | `TestKdbReproLostCacheReadCommands` | シナリオ 1、2。`list`、`status`、`get` の出力と、DB ファイルの生成 |
+| R1 | `TestKdbReproLostCacheReadCommands` | シナリオ 1。`list`、`status`、`get` の出力と、DB ファイルの生成 |
+| R1 | `TestKdbReproLostCacheStatusInWorktree` | シナリオ 2。新しい worktree の `status` が、キャッシュの欠落ではなく内容の差だけを報告する |
 | R2 | `TestKdbReproLostCacheRestoreAndMerge` | シナリオ 3。`restore` の失敗と、`merge` の成功 |
 | R4 | `TestKdbReproWorktreeSystematizeEmptiesCorpus` | シナリオ 5。実際の git worktree での、`systematize` の結果と corpus の削除 |
 | R5 | `TestKdbReproCwdSelectsWorkspace` | シナリオ 6。cwd がワークスペースになり、別の場所に DB と corpus ができる |
@@ -365,5 +366,7 @@ CLI 試験は、既存の `tests/tt/tt_kdb_track_test.go` と `tt_kdb_backlog_te
 - Q2（確認事項）: 利用者が見た「接続できませんでした」の実際の文言と、AI が実行したコマンドの出力。
   入手できたら、R1 の出力のどれに当たるかを突き合わせる。
 - Q3（仮の決定）: ロックされた DB の試験は、任意要件にする。
-- Q4（確認事項）: R5 の `systematize` の予想（サブディレクトリに空の corpus ができる）は、コード読解による。
-  実行結果が違えば、記録して本仕様の期待を直す。
+- Q4（決着）: R5 の `systematize` の予想（サブディレクトリに空の corpus ができる）と、R4 の破壊経路は、
+  再現テストの実行で確かめられた（実装計画 034 の実行結果の記録を参照）。期待の食い違いは無かった。
+- Q5（実測で分かったこと）: 壊れた DB とロックされた DB が、どちらも `failed to migrate the database` で始まる
+  同じ形のエラーになる（原因が移行の失敗ではなくても）。修正の仕様で、エラーの分類を扱うときの材料にする。

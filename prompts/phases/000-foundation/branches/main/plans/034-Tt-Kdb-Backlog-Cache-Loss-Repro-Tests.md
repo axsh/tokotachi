@@ -283,4 +283,59 @@ func newWorktree(t *testing.T, repo string) string {
 
 ## 実行結果の記録
 
-（実装の後に追記する。）
+### 実行したコマンド
+
+1. `./scripts/process/build.sh`: 成功（76 秒）。`TestCacheLossRepro_*` の 10 件が `PASS`。
+2. `./scripts/process/integration_test.sh --categories "tt" --specify "TestKdbRepro"`: 8 件が `PASS`（約 7 秒）。
+3. `./scripts/process/integration_test.sh --categories "tt" --specify "TestKdbBacklog|TestKdbTrack|TestKdbPaths"`: 失敗 0 件。
+4. 8 件の CLI 試験のうち、7 件を `--specify "^名前$"` で単独実行して `PASS`。残る 1 件（`TestKdbReproWorktreeSystematizeEmptiesCorpus`）は、
+   変異確認の実行で単独実行されている。
+5. 変異確認: パッケージ試験（`Removed` の期待値、エラー文言）と CLI 試験（削除件数、`action`）の断言を一時的に反転し、
+   それぞれ `FAIL` になることを確かめて元に戻した（コミットしていない）。
+
+### 期待と実際の食い違い
+
+食い違いは無かった。調査（コード読解）で予想した全ての挙動が、実行で確かめられた。
+
+| 確かめた事実 | 実測の証拠 |
+| :--- | :--- |
+| 欠落した DB は黙って作られる | `Open` が成功して 0 行の DB を作る。`list`、`status`、`get` も DB を作る。出力に `cache` が出ない |
+| 欠落した `data/items.json` の扱いが操作で違う | `restore` は `data/items.json not found`（終了コード 1）。`merge` は成功して `[]` を書く |
+| `pack` が空の入力を拒否しない | `Pack([]Record{})` が 2 件を削除し、エラーが無い。`Ops.Pack` も空の `data/items.json` で成功する |
+| 新しい worktree の `systematize` が corpus を空にする | 終了コード 0、`ok: true`、`action: systematized`。コミット済みの 2 ファイルが削除された（`git status` に削除 2 件）。元のリポジトリは変化なし |
+| cwd がワークスペースになる | サブディレクトリで `status` が別の空のキャッシュを作る。`systematize` はサブディレクトリに空の corpus を作り、ルートの corpus は変わらない |
+| 未共有のアイテムは検知できずに消える | キャッシュ削除の後、`item_count` と `total` が 0。出力に喪失を示す語が無い |
+| 壊れた DB は失敗する | 終了コード 1、`failed to migrate the database: file is not a database (26)`。ファイルは変わらない |
+| ロックされた DB は失敗する | 約 5.2 秒後に `failed to migrate the database: database is locked (5) (SQLITE_BUSY)` |
+| 正しい復旧は成り立つ | `unpack` と `restore` の後に `dirty: false`、2 件。`systematize` は `skip` |
+
+### 副次的な発見
+
+- 壊れた DB とロックされた DB が、どちらも `failed to migrate the database` で始まる同じ形のエラーになる。ロックは移行の失敗ではないため、
+  原因の分類としては誤解を招く（仕様 Q5）。
+
+### 総合判定結果
+
+**判定**: ✅ 動作確認完了
+
+#### テスト結果サマリ
+- 追加した試験: パッケージ 10 件、CLI 8 件（計 18 件）
+- 成功: 18 件
+- 失敗: 0 件
+- 事実上スキップ: 0 件
+
+#### チェック項目の結果
+| # | チェック項目 | 結果 | 備考 |
+|---|------------|------|------|
+| 1 | スキップされたテスト | ✅ | 追加した試験に `t.Skip` は無い。ビルドのログの `SKIP: file already exists` は、無関係な既存試験（`TestWriteFileWithMode_Skip_Existing`）の製品側の表示である |
+| 2 | 部分的なエラー | ✅ | `panic`、`ERROR` は、追加した試験のログに無い。`tt` が失敗 JSON を出す試験の出力は、想定内である |
+| 3 | 迂回処理による偽成功 | ✅ | 破壊経路は、実際の `tt.exe` と実際の `git worktree` を通る。モックは無い |
+| 4 | アダプタ・設定の誤適用 | ✅ | 組み込みの backlog が使われ、`entries[0].id == backlog` を確かめた。作業ディレクトリと環境変数は `blEnv()` で固定した |
+| 5 | テスト間の依存・順序 | ✅ | 試験は一時ディレクトリだけを使い、単独実行でも通る |
+| 6 | カバレッジの妥当性 | ✅ | 仕様の R1〜R10 と任意要件 O1 に、試験が対応している（Requirement Traceability を参照） |
+| 7 | 外部システムの状態 | ✅ | 外部システムは使わない。`git` は 2.53.0 |
+
+#### 判定理由
+再現テストは、現状の挙動を固定する形のため、成功することは「危険な挙動が実際に起きる」ことの証拠になる。変異確認で断言が実際に
+失敗しうることを確かめ、対照の試験（壊れた DB、正しい復旧、キャッシュありの `systematize`）で「無いときだけ危険」であることを切り分けた。
+修正は含めていないため、危険な挙動そのものは残っている。
