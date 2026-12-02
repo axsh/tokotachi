@@ -100,6 +100,19 @@ func assertExpectedShared(t *testing.T, rel, text string) {
 		if !strings.Contains(text, "shared/kdb") {
 			t.Fatalf("%s missing shared/kdb", rel)
 		}
+		if baseName == "knowledge-database.md" {
+			// How a knowledge DB is chunked into the Git corpus: a merge-friendly unit that
+			// does not depend on record order, and the record as the smallest unit otherwise.
+			for _, want := range []string{"チャンク化", "レコード単位", "カテゴリ単位", "順序", "固定の manifest", "ユニーク"} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("%s must describe chunking of the corpus (missing %q)", rel, want)
+				}
+			}
+			// A numbered chunk that splits by record count shifts every boundary when one record is added.
+			if !strings.Contains(text, "件数で区切った連番") {
+				t.Fatalf("%s must warn against numbered chunks split by record count", rel)
+			}
+		}
 	case "create-backlog-item.md":
 		if !strings.Contains(text, "tt kdb backlog") {
 			t.Fatalf("%s missing tt kdb backlog", rel)

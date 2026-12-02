@@ -48,7 +48,7 @@ tt kdb-track systematize
 tt kdb-track systematize --id backlog
 ```
 
-`tt` は registry に従い、要退避のエントリだけ distill → dump → merge → pack を実行する。重複の畳み込みが要る知識は distill 側で行う。共通の単純マージでは畳まない。成功時、先頭行の JSON に `add_candidates` があり、続けて `ADD_CANDIDATE: <path>` 行も出ることがある。
+`tt` は registry に従い、要退避のエントリだけ distill → dump → merge → pack を実行する。重複の畳み込みが要る知識は distill 側で行う。共通の単純マージでは畳まない。corpus のチャンク化（保存の単位への振り分け）は pack が行い、distill はその前提（キーのユニーク性など）を検査する。単位の選び方は `{{capability:knowledge-database}}` の「pack のチャンク化」に従う。成功時、先頭行の JSON に `add_candidates` があり、続けて `ADD_CANDIDATE: <path>` 行も出ることがある。
 
 ## Step 4: コミット対象にする
 
