@@ -851,8 +851,8 @@
 
 #### テスト結果サマリ
 - 全テスト数: 36（`TestKdbBacklog|TestKdbTrack|TestKdbPaths|TestKdb_|TestCatalogCodeContentKdbSuite` に合う最上位の試験）。ほかに `internal/kdb/backlog` を含む全パッケージの単体試験が `./scripts/process/build.sh` で成功
-- 成功: 35
-- 失敗: 1（`TestCatalogCodeContentKdbSuite`。今回の変更の前から存在する失敗。下の判定理由を参照）
+- 成功: 36
+- 失敗: 0
 - 事実上スキップ: 0（ログに `SKIP` なし。`t.Skip` を使っていた 2 つの試験は `t.Fatalf` に直した）
 
 #### チェック項目の結果
@@ -868,8 +868,7 @@
 | 8 | リポジトリの corpus の移行 | 問題なし | `dirty: false`、再 `pack` の `written: 0`、`total` は移行前後とも 8 |
 
 #### 判定理由
-
-その他の確認は上の表のとおり。全項目で問題は見つからなかった。
+確認は上の表のとおり。全項目で問題は見つからなかった。`TestCatalogCodeContentKdbSuite` は、BASE のカタログに他の製品の名前が残っていたため一度失敗したが、該当箇所を取り除いて成功した。
 ```
 
 ### レッド記録

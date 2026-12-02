@@ -103,34 +103,13 @@ Web 画面の E2E は `tests/e2e/`（カテゴリ名 `e2e`）に置く。
 - 指紋が同じなら、作業ツリーが dirty でも、同じ中身をコミットして HEAD が進んでいても通す。
 - 起動確認へ渡す期待コミット（`E2E_EXPECTED_COMMIT`）は、**記録ファイルの値**であって、その時点の HEAD ではない。環境を作ったあとに文書だけのコミットをしても起動確認は通る。
 
+**イメージの元の道**は、イメージの元（Dockerfile の COPY の元、compose の定め、環境の台本）に絞る。一覧は `scripts/utils/env_image_input_paths.txt` を正本（1 行 1 道）とし、ガード・`integration_test.sh --help`・repo 試験がこれを読む。イメージの元でないもの（統合試験の本体、文書など）は比べない。手元の `.env`（git が無視する設定）も比べない。ポートなどを変えたら `env.sh up` を流す。
 
 判定は `scripts/utils/env_built_commit_guard.sh`（指紋は `scripts/utils/env_image_inputs.sh`）に切り出し、一時 git リポジトリの repo 試験（`TestEnvBuiltCommitGuard`）で §4.2.1 の (a)〜(h)（記録無しで止める／クリーンで通す／元が dirty のまま作って通す／作成後に元を変える・未追跡を足す・消すで止め分類する／別の道具・統合試験・E2E 本体・文書だけ変えて通す／同じ中身をコミットして HEAD が進んでも通す）を確かめる。道の一覧が `deploy/local/Dockerfile.*` の COPY の元をすべて含むことは `TestEnvImageInputPathsCoverDockerfileCOPY` が見張る。
 
 `db` カテゴリは Docker だけを使い、`env.sh up` の環境は不要。1 回の実行に 1 つの一時的な PostgreSQL 17 コンテナを立て、試験ごとにデータベースを作り、実行のあとにコンテナを消す。
 
 `repo` カテゴリの `TestDockerBuildContext*` は、`deploy/local/Dockerfile.*` が写す `go.mod` の local `replace` 先（たどった先も含む）が同じ Dockerfile で写されていることを確かめる。写し漏れのある写しでは落ちることも確かめる。
-
-### 5.0 企業モジュール（ext / companies）
-
-- 企業の画面部品の単体試験は `companies/*/web/` に置く（共通 SPA の vitest から流す）。
-- 配り分けは環境の試験で、ホストごとに配られた JS の中身で確かめる（他社の文が混ざらないこと、他社 asset が HTML に落ちること）。
-- 再現手順の表の見張り（`TestProcedureTableHeaders*`）がある。feat-first-draft は番号 023 以上、他ブランチはすべての procedures が対象。
-- 実装計画のレッド記録の見張り（`TestPlanRedRecordWatchdog*`）がある。feat-first-draft は計画番号 042 以上、他ブランチはすべての plans が対象。いずれも総合判定結果に判定が書かれた計画だけを見る。「先に書く試験」表の試験名がすべてレッド記録にあり、落ちた理由が空や「想定」「前提」を含まないことを確かめる。
-- 運営の新規顧客登録などの動的企業は、流すたびに違う企業コード（`e2e` 接頭）と検査 OK の法人番号を使う（`tests/e2e/support/tenantCode.ts`・`corporateNumber.ts`、環境試験の同趣旨ヘルパ）。固定の demo/e2ea/e2eb の種は残し、登録試験はそれらと衝突しない値にする。
-- **試験で足した業種の後始末**: 環境試験は `t.Cleanup`、E2E は `addIndustry` の追跡と fixture 後始末で、未使用業種は論理削除し、ワークスペースに結んだ業種は無効にする。名前には実行固有の接尾を付ける。企業が試験で増えること自体は監査参照のため消せないが、`./scripts/env/env.sh destroy` で環境を作り直すと消える。
-- 企業のスキーマ試験は `//go:build db`（名前は `TestCompanyMigrate*` など）で、空からの構築と既存からの更新の両方を確かめる。
-- import 境界試験（`TestCompaniesImportsOnlyExtAndStd`）と `companies/all` 一覧一致試験を落とさない。
-- 落ちる側の試験は形ごとに別の作り物・別の一時フォルダで確かめる（複数形をまとめてつなぎ文だけ見る形にしない）。
-- 見張りの試験を強めたあとの「落ちる証拠」は、判定を止めた写し（一時的な作業ツリー）で流して取る。本体の正しい判定だけでは落ちない。
-- 企業の試験ファイル（`companies/*/web/**` の `*.test.*`・`*.spec.*`）は SPA import 境界の試験の対象外とする（試験の道具を import するため。本番の JS には入らない）。
-
-### 5.1 メール（Mailpit）
-
-- ローカルの SMTP は compose の Mailpit（SMTP 1025、UI/API はホストの `MAILPIT_UI_PORT`、既定 8025）へ向ける。本物の宛先へ送らない。
-- 送らない一覧の試験は、先に `core.mail_suppressions` へ入れてから send-test し、Mailpit に届かないことと `state=suppressed` を確かめる。
-- ワーカーログに宛先・件名・本文が出ないことを確かめる。
-- 本文の透過性は、送り手と同じ書き方の偽物では見つからない。単体試験の偽 SMTP は `net/textproto` のドットの読み手で本文を読み、base64 を解いて比べる。環境試験は Mailpit が解いた本文と生 MIME（base64）で確かめる。
-
 
 ## 6. テストスキップの禁止
 
@@ -428,8 +407,11 @@ test('招待した人がチームに加わる', async ({ personas }) => {
 
 SPA（React）の単体試験（vitest + Testing Library）で、画面が後から読み込む要素を操作するときは、次の決まりに従ってください。問題は、選択肢や行が届く前に操作すると、操作が入らず、下流の待ちが時間切れで落ちることです。原因から遠い場所で落ちるので、競り合いの原因が分かりません。
 
+- **共通の準備が偽の API をいつも遅らせる**: 試験の共通の準備（vitest の setup ファイル）が `vi.spyOn` を包み、偽物が返す約束を少し遅らせて（約 30 ms）落ち着かせる。対象は `mockResolvedValue`・`mockResolvedValueOnce`・`mockRejectedValue`・`mockRejectedValueOnce` と、約束を返す `mockImplementation`・`mockImplementationOnce`。拒否は受け手をすぐに付けてから遅らせる（受け手のいない拒否にしない）。約束でない戻り値はそのまま返す。偽の時計（`vi.useFakeTimers`）を使う試験は、時計を進めれば落ち着くので遅らせない。この遅れにより、後から読み込むデータを待たない試験は毎回落ちる。
+- **共通の準備が試験の終わりに遅らせを片づける**: 試験の共通の準備（vitest の setup ファイル）は、遅らせた偽の API の時計を集まりに覚えておき（鳴ったら外す）、`afterEach` で、まだ鳴っていない時計を全部止め（`clearTimeout`）、集まりを空にする。止めた約束は落ち着かないまま捨てる。これにより、ファイルの最後の試験が残した遅らせが、試験の環境の片づけの後に鳴って、画面の部品が `window` を触り `window is not defined` で異常終了する（試験は全部通っても vitest が「Errors」で落ちる）のを防ぐ。残っている遅らせの数を読む関数（`pendingDelayCountForTests`。製品のコードには置かない）を共通の準備に置き、遅らせを残して終わる試験の次で残が 0 であることを単体試験で見張る。偽の時計の試験は遅らせないので集まりに入らない。
 - **読み込み中から出ている枠ではなく、中身か `aria-busy` の解消を待つ**: 表などの枠は読み込み中から出ている（`aria-busy="true"`）。枠（`findByRole("table", …)`）が出ただけで中の行・件数・見出しの文字を読まない。中身そのものを `await screen.findByText(…)`／`findByRole(…)` で待つか、枠の `aria-busy` が外れるのを待ってから読む。見出しが出るのを待つだけでは足りない（見出しは中身より先に出る）。
 - **押した後に呼ばれる API は、呼ばれるのを待ってから確かめる**: 押したあとに走る API（保存・削除・再読み込みなど）は、`await waitFor(() => expect(spy).toHaveBeenCalledWith(…))` で呼ばれるのを待ってから確かめる。続けて別の操作をするときは、再読み込み中は操作の口が使えなくなる（`disabled`）ことがあるので、次の口が押せるようになる（`toBeEnabled`）か、再読み込み後の中身が出るのを待ってから押す。
 - **後から読み込む選択肢・行は、出るのを待ってから選ぶ・押す**: 画面が出た後に読み込む `<option>` や表の行は、`await screen.findByRole("option", { name: "…" })` などで出るのを待ってから、`fireEvent.change` で選ぶ・`fireEvent.click` で押す。見出しが出るのを待つだけでは足りない（見出しは選択肢より先に出る）。待ちの上限は §7 のとおり延ばさない（時間ではなく要素の出現で進める）。
+- **選択の欄は、選択肢に無い値をその場で落とす**: 試験の共通の準備（vitest の setup ファイル）が、`HTMLSelectElement` の値の書き込みを包み、選択肢に無い空でない値を入れたら、その場で例外を投げる。落ちの文には、欄の名前（`aria-label` か結び付いたラベル）・入れた値・今ある選択肢を出す。これにより、選択肢を待たずに選んだ競り合いが、後の待ちの時間切れではなく、選んだ行で分かる。空の値（「選択してください」に戻す）は許す。
 - **遅れて届く版で待ちを証明する**: 後から読み込む要素の待ちを足したときは、その読み込みを少し遅らせた版（例: モックが 30 ms 後に返す）の試験でも通ることを確かめ、確かに待っていることの証拠にする。
 

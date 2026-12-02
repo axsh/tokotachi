@@ -7,6 +7,10 @@ import (
 	"testing"
 )
 
+// otherProductNames are names of other products that must never appear in the
+// catalog. They are written in two halves so that this file does not contain them.
+var otherProductNames = []string{"legal" + "chk", "chk" + "ai"}
+
 func TestCatalogCodeContentKdbSuite(t *testing.T) {
 	root := projectRoot()
 	base := filepath.Join(root, "catalog", "originals", "axsh", "go-standard-project", "base", "prompts", "manifest", "code_content")
@@ -38,8 +42,21 @@ func TestCatalogCodeContentKdbSuite(t *testing.T) {
 		t.Fatalf("BASE create-specification missing backlog wiring")
 	}
 
-	coding := mustReadNorm(t, filepath.Join(base, "policies", "coding-rules.md"))
-	if strings.Contains(coding, "legal" + "chk") {
+	// BASE is a product-neutral catalog: no file may carry another product's names.
+	err := filepath.WalkDir(base, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() {
+			return walkErr
+		}
+		text := mustReadNorm(t, path)
+		for _, name := range otherProductNames {
+			if strings.Contains(strings.ToLower(text), name) {
+				t.Errorf("BASE file %s must not mention another product (%q)", path, name)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk BASE code_content: %v", err)
 	}
 
 	scaffold := mustReadNorm(t, filepath.Join(root, "catalog", "originals", "axsh", "go-standard-project", "scaffold.yaml"))
@@ -64,7 +81,7 @@ func mustReadNorm(t *testing.T, path string) string {
 
 func assertForbidden(t *testing.T, rel, text string) {
 	t.Helper()
-	for _, f := range []string{"./scripts/kdb/", "features/kdb/registry.yaml", "legal" + "chk"} {
+	for _, f := range append([]string{"./scripts/kdb/", "features/kdb/registry.yaml"}, otherProductNames...) {
 		if strings.Contains(text, f) {
 			t.Fatalf("%s contains forbidden substring %q", rel, f)
 		}
