@@ -90,6 +90,16 @@ func assertExpectedShared(t *testing.T, rel, text string) {
 		if !strings.Contains(text, "systematize-knowledge-database") {
 			t.Fatalf("%s must reference systematize-knowledge-database", rel)
 		}
+		// Items are identified by uuid and named by a unique file_name; local_id is
+		// only a position in the local database and must not be used as a reference.
+		for _, want := range []string{"--file-name", "file_name", "ユニーク", "backlog:<uuid>", "--uuid"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("%s must mention %q", rel, want)
+			}
+		}
+		if strings.Contains(text, "--id <NNN>") {
+			t.Fatalf("%s must not tell the reader to address an item by --id <NNN>", rel)
+		}
 	case "create-reproducible-report.md":
 		if !strings.Contains(text, "_runs/procedures") {
 			t.Fatalf("create-reproducible-report missing _runs/procedures")

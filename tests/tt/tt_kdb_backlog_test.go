@@ -1,13 +1,19 @@
 package integration_test
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
+
+// blFixedManifest is the whole manifest.json of a format_version 2 corpus.
+const blFixedManifest = "{\n  \"kdb\": \"backlog\",\n  \"format_version\": 2\n}\n"
 
 const blPhase = "000-foundation"
 const blBranch = "main"
@@ -75,10 +81,47 @@ func blMustOK(t *testing.T, ws string, args ...string) map[string]any {
 	return m
 }
 
+// blFileNameFor derives a stable, valid file_name from a title.
+func blFileNameFor(title string) string {
+	sum := sha1.Sum([]byte(title))
+	return "t-" + hex.EncodeToString(sum[:])[:12]
+}
+
+// blAdd adds an item. When extra has no --file-name, a name derived from the
+// title is passed (the flag is required).
 func blAdd(t *testing.T, ws, title string, extra ...string) map[string]any {
 	t.Helper()
 	args := append([]string{"add", "--phase", blPhase, "--branch", blBranch, "--title", title, "--kind", "確認事項"}, extra...)
+	hasName := false
+	for _, a := range extra {
+		if a == "--file-name" {
+			hasName = true
+		}
+	}
+	if !hasName {
+		args = append(args, "--file-name", blFileNameFor(title))
+	}
 	return blMustOK(t, ws, args...)["item"].(map[string]any)
+}
+
+// blAddArgs is the argument list of a bare add with an explicit file name.
+func blAddArgs(title, fileName string) []string {
+	return []string{"add", "--phase", blPhase, "--branch", blBranch, "--title", title, "--kind", "確認事項", "--file-name", fileName}
+}
+
+// blCorpusFiles lists the file names under corpus/items of the default layout.
+func blCorpusFiles(t *testing.T, ws string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(ws, "features", "backlog", "corpus", "items"))
+	if err != nil {
+		t.Fatalf("read corpus/items: %v", err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	return names
 }
 
 func blKeyArgs(it map[string]any) []string {
@@ -168,10 +211,46 @@ func TestKdbBacklogCRUD(t *testing.T) {
 		t.Fatalf("auto id: %v", b)
 	}
 
+	if a["file_name"] != blFileNameFor("first question") || b["file_name"] != blFileNameFor("second") {
+		t.Fatalf("file_name not stored as given: %v %v", a["file_name"], b["file_name"])
+	}
+
 	// Duplicate explicit id fails with exit 1.
-	m, _, code := blRun(t, ws, "add", "--phase", blPhase, "--branch", blBranch, "--title", "dup", "--kind", "先送り", "--id", "000")
+	m, _, code := blRun(t, ws, "add", "--phase", blPhase, "--branch", blBranch, "--title", "dup", "--kind", "先送り",
+		"--id", "000", "--file-name", "dup-by-id")
 	if code != 1 || m["ok"] != false {
 		t.Fatalf("duplicate id: %d %v", code, m)
+	}
+
+	// --file-name is required, and a malformed one is a usage error.
+	if _, _, code := blRun(t, ws, "add", "--phase", blPhase, "--branch", blBranch, "--title", "x", "--kind", "先送り"); code != 2 {
+		t.Fatalf("add without --file-name: want exit 2, got %d", code)
+	}
+	for _, bad := range []string{"has space", "日本語", ".hidden", "trailing.", "CON", "a/b"} {
+		if _, _, code := blRun(t, ws, blAddArgs("bad name", bad)...); code != 2 {
+			t.Fatalf("file_name %q: want exit 2, got %d", bad, code)
+		}
+	}
+
+	// The unique constraint ignores case; the failure JSON names the existing item.
+	m, raw, code := blRun(t, ws, blAddArgs("third", strings.ToUpper(blFileNameFor("second")))...)
+	if code != 1 || m["ok"] != false {
+		t.Fatalf("file_name clash: want exit 1, got %d\n%s", code, raw)
+	}
+	conflict, _ := m["conflict"].(map[string]any)
+	if conflict["file_name"] != b["file_name"] || conflict["uuid"] != b["uuid"] || conflict["title"] != "second" ||
+		m["requested_file_name"] != strings.ToUpper(blFileNameFor("second")) ||
+		!strings.Contains(m["error"].(string), "unique") {
+		t.Fatalf("clash report: %v", m)
+	}
+	if n := blMustOK(t, ws, "list")["total"]; n != float64(2) {
+		t.Fatalf("a failed add must not insert: total=%v", n)
+	}
+
+	// get by file name (ignoring case).
+	gn := blMustOK(t, ws, "get", "--file-name", strings.ToUpper(a["file_name"].(string)))["item"].(map[string]any)
+	if gn["uuid"] != a["uuid"] {
+		t.Fatalf("get --file-name: %v", gn)
 	}
 
 	// list
@@ -196,6 +275,14 @@ func TestKdbBacklogCRUD(t *testing.T) {
 	if u["history"] != "h1\nh2" {
 		t.Fatalf("append-history: %v", u["history"])
 	}
+	// Rename by uuid; renaming onto an existing name (ignoring case) is refused.
+	u = blMustOK(t, ws, "update", "--uuid", uuid, "--file-name", "first-question-renamed")["item"].(map[string]any)
+	if u["file_name"] != "first-question-renamed" || u["uuid"] != uuid {
+		t.Fatalf("rename: %v", u)
+	}
+	if _, _, code := blRun(t, ws, "update", "--uuid", uuid, "--file-name", strings.ToUpper(b["file_name"].(string))); code != 1 {
+		t.Fatalf("rename onto an existing name: want exit 1, got %d", code)
+	}
 	// update must not close, and --history/--append-history are exclusive.
 	for _, bad := range [][]string{{"--state", "決着"}, {"--history", "x", "--append-history", "y"}, {}} {
 		_, _, code := blRun(t, ws, append(append([]string{"update"}, blKeyArgs(a)...), bad...)...)
@@ -205,7 +292,7 @@ func TestKdbBacklogCRUD(t *testing.T) {
 	}
 
 	// resolve
-	r := blMustOK(t, ws, append(append([]string{"resolve"}, blKeyArgs(a)...), "--state", "決着", "--decision", "no RLS")...)["item"].(map[string]any)
+	r := blMustOK(t, ws, "resolve", "--uuid", uuid, "--state", "決着", "--decision", "no RLS")["item"].(map[string]any)
 	if r["state"] != "決着" || r["decision"] != "no RLS" || r["state_date"] != "2026-11-18" {
 		t.Fatalf("resolve: %v", r)
 	}
@@ -219,7 +306,7 @@ func TestKdbBacklogCRUD(t *testing.T) {
 
 func TestKdbBacklogListFilters(t *testing.T) {
 	ws := newBacklogWorkspace(t, "features/backlog")
-	a := blAdd(t, ws, "Alpha rule", "--problem", "about RLS")
+	a := blAdd(t, ws, "Alpha rule", "--problem", "about RLS", "--file-name", "zeta-needle-alpha")
 	blAdd(t, ws, "Beta", "--kind", "先送り")
 	c := blAdd(t, ws, "Gamma")
 	blMustOK(t, ws, append(append([]string{"resolve"}, blKeyArgs(c)...), "--state", "取り下げ")...)
@@ -247,6 +334,28 @@ func TestKdbBacklogListFilters(t *testing.T) {
 	if page["total"] != float64(3) || page["limit"] != float64(1) || page["offset"] != float64(1) || len(items) != 1 ||
 		items[0].(map[string]any)["title"] != "Beta" {
 		t.Fatalf("paging: %v", page)
+	}
+	// --match also searches file_name.
+	if n := total("--match", "ZETA-NEEDLE"); n != 1 {
+		t.Fatalf("match on file_name: total=%v", n)
+	}
+	// --sort file_name (ignoring case) and --sort local_id.
+	byName := blMustOK(t, ws, "list", "--include-closed", "1", "--sort", "file_name", "--order", "desc", "--limit", "1")
+	if byName["items"].([]any)[0].(map[string]any)["uuid"] != a["uuid"] {
+		t.Fatalf("sort file_name desc: %v", byName)
+	}
+	byID := blMustOK(t, ws, "list", "--include-closed", "1", "--sort", "local_id", "--order", "desc", "--limit", "1")
+	if byID["items"].([]any)[0].(map[string]any)["local_id"] != "002" {
+		t.Fatalf("sort local_id desc: %v", byID)
+	}
+	// The default order is the date order; all three share a date, so file_name decides.
+	def := blMustOK(t, ws, "list", "--include-closed", "1")["items"].([]any)
+	var names []string
+	for _, it := range def {
+		names = append(names, strings.ToLower(it.(map[string]any)["file_name"].(string)))
+	}
+	if !sort.StringsAreSorted(names) {
+		t.Fatalf("default order must be created_at then file_name: %v", names)
 	}
 	m := blMustOK(t, ws, "list", "--match", "alpha")
 	if m["items"].([]any)[0].(map[string]any)["uuid"] != a["uuid"] {
@@ -322,12 +431,39 @@ func TestKdbBacklogRoundTrip(t *testing.T) {
 	if string(manifest1) != string(manifest2) {
 		t.Fatalf("manifest changed although content did not:\n%s\n%s", manifest1, manifest2)
 	}
-	var man map[string]any
-	if err := json.Unmarshal(manifest1, &man); err != nil {
-		t.Fatal(err)
+	if p2["written"] != float64(0) || p2["removed"] != float64(0) {
+		t.Fatalf("re-pack must not rewrite anything: %v", p2)
 	}
-	if man["kdb"] != "backlog" || man["content_hash"] != hash || man["chunk_size"] != float64(100) {
-		t.Fatalf("manifest: %v", man)
+	// The manifest is fixed: it carries no count, hash or time, so two clones
+	// that add different records never both change it.
+	if string(manifest1) != blFixedManifest {
+		t.Fatalf("manifest is not the fixed content:\n%q", manifest1)
+	}
+	if _, ok := p1["chunk_count"]; ok || p1["file_count"] != float64(2) || p1["written"] != float64(2) {
+		t.Fatalf("pack result shape: %v", p1)
+	}
+	// One file per record, named by file_name, without local_id.
+	wantFiles := []string{a["file_name"].(string) + ".json", b["file_name"].(string) + ".json"}
+	sort.Strings(wantFiles)
+	if got := blCorpusFiles(t, ws); strings.Join(got, ",") != strings.Join(wantFiles, ",") {
+		t.Fatalf("corpus/items = %v, want %v", got, wantFiles)
+	}
+	for _, name := range wantFiles {
+		body, err := os.ReadFile(filepath.Join(ws, "features", "backlog", "corpus", "items", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rec map[string]any
+		if err := json.Unmarshal(body, &rec); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, has := rec["local_id"]; has || rec["file_name"] != strings.TrimSuffix(name, ".json") {
+			t.Fatalf("%s: record must have no local_id and file_name must match: %v", name, rec)
+		}
+	}
+	dataRaw, _ := os.ReadFile(filepath.Join(ws, "features", "backlog", "data", "items.json"))
+	if strings.Contains(string(dataRaw), "local_id") {
+		t.Fatalf("data/items.json must not contain local_id:\n%s", dataRaw)
 	}
 
 	st := blData(blMustOK(t, ws, "status"))
@@ -448,7 +584,7 @@ func TestKdbBacklogNoPythonNoSqliteCLI(t *testing.T) {
 		}
 		return m
 	}
-	a := run("add", "--phase", blPhase, "--branch", blBranch, "--title", "t", "--kind", "確認事項")["item"].(map[string]any)
+	a := run("add", "--phase", blPhase, "--branch", blBranch, "--title", "t", "--kind", "確認事項", "--file-name", "t-one")["item"].(map[string]any)
 	run("list", "--match", "t")
 	run("get", "--uuid", a["uuid"].(string))
 	run("distill")
@@ -461,9 +597,7 @@ func TestKdbBacklogNoPythonNoSqliteCLI(t *testing.T) {
 }
 
 func TestKdbTrackSystematizeBacklog(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not available")
-	}
+	requireGit(t)
 	ws := newBacklogWorkspace(t, "features/backlog")
 	if out, err := exec.Command("git", "-C", ws, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, out)
@@ -512,9 +646,7 @@ func TestKdbTrackSystematizeBacklog(t *testing.T) {
 }
 
 func TestKdbTrackSystematizeBacklogFailsOnInvalidItem(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not available")
-	}
+	requireGit(t)
 	ws := newBacklogWorkspace(t, "features/backlog")
 	if out, err := exec.Command("git", "-C", ws, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, out)
@@ -537,7 +669,7 @@ func TestKdbTrackSystematizeBacklogFailsOnInvalidItem(t *testing.T) {
 
 func TestKdbPathsScriptsLayout(t *testing.T) {
 	ws := newBacklogWorkspace(t, "scripts/kdb/backlog")
-	blAdd(t, ws, "layout item")
+	it := blAdd(t, ws, "layout item")
 	blMustOK(t, ws, "dump")
 	blMustOK(t, ws, "merge")
 	blMustOK(t, ws, "pack")
@@ -546,12 +678,15 @@ func TestKdbPathsScriptsLayout(t *testing.T) {
 		"scripts/kdb/backlog/data/backlog.sqlite",
 		"scripts/kdb/backlog/data/items.json",
 		"scripts/kdb/backlog/corpus/manifest.json",
-		"scripts/kdb/backlog/corpus/items/chunk-0000.json",
+		"scripts/kdb/backlog/corpus/items/" + it["file_name"].(string) + ".json",
 		"tmp/kdb/backlog/items.json",
 	} {
 		if _, err := os.Stat(filepath.Join(ws, filepath.FromSlash(rel))); err != nil {
 			t.Errorf("expected %s: %v", rel, err)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(ws, "scripts", "kdb", "backlog", "corpus", "items", "chunk-0000.json")); err == nil {
+		t.Errorf("chunk-0000.json must not be written any more")
 	}
 	if _, err := os.Stat(filepath.Join(ws, "features", "backlog")); err == nil {
 		t.Errorf("features/backlog must not be created for the scripts layout")
@@ -573,7 +708,7 @@ func TestKdbBacklogPathEnvOverrides(t *testing.T) {
 			t.Fatalf("%v: exit %d\n%s", args, code, raw)
 		}
 	}
-	run("add", "--phase", blPhase, "--branch", blBranch, "--title", "t", "--kind", "確認事項")
+	run("add", "--phase", blPhase, "--branch", blBranch, "--title", "t", "--kind", "確認事項", "--file-name", "t-one")
 	run("dump")
 	run("merge")
 	run("pack")
@@ -597,6 +732,9 @@ func TestKdbBacklogImportMDAndMigrateUUIDs(t *testing.T) {
 	if g["title"] != "RLS policy" || g["state"] != "確認中" || g["state_date"] != "2026-05-02" || g["created_at"] != "2026-05-01" {
 		t.Fatalf("imported item: %v", g)
 	}
+	if g["file_name"] != g["uuid"] {
+		t.Fatalf("an imported item gets its uuid as file_name: %v", g)
+	}
 	if _, _, code := blRun(t, ws, "import-md", filepath.Join(ws, "missing")); code != 2 {
 		t.Fatalf("missing path must exit 2, got %d", code)
 	}
@@ -610,5 +748,12 @@ func TestKdbBacklogImportMDAndMigrateUUIDs(t *testing.T) {
 	raw, _ := os.ReadFile(legacy)
 	if strings.Contains(string(raw), "logical_uuid") || !strings.Contains(string(raw), `"uuid": "`) {
 		t.Fatalf("legacy file not migrated:\n%s", raw)
+	}
+	var migrated []map[string]any
+	if err := json.Unmarshal(raw, &migrated); err != nil || len(migrated) != 1 {
+		t.Fatalf("migrated file: %v\n%s", err, raw)
+	}
+	if _, has := migrated[0]["local_id"]; has || migrated[0]["file_name"] != migrated[0]["uuid"] {
+		t.Fatalf("migrated record must have no local_id and file_name == uuid: %v", migrated[0])
 	}
 }

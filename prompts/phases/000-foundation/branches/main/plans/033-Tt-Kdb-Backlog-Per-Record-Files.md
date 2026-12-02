@@ -708,28 +708,28 @@
 
 進捗は `[ ]` → `[x]`（進行中は `[/]`）で管理する。
 
-1.  [ ] **テスト（レッド）: 下位の型と検証**
+1.  [x] **テスト（レッド）: 下位の型と検証**
     *   `filename_test.go` を作る。`item_test.go` を `Record`・`NormRecord`・`AssignLocalIDs`・並びの試験に書き換える。
     *   この時点で `./scripts/process/build.sh --backend-only` を実行する。`internal/kdb/backlog` のテストがコンパイルエラー（未定義の `Record`、`CheckFileName`、`AssignLocalIDs` など）で失敗することを確認し、失敗の理由を計画の末尾の「レッド記録」に書く（想定どおりの理由かを確かめる。環境の不調ではないこと）。
-2.  [ ] **テスト（レッド）: 読み書き・corpus・merge・DB・操作**
+2.  [x] **テスト（レッド）: 読み書き・corpus・merge・DB・操作**
     *   `pipeline_test.go`、`store_test.go`、`ops_test.go`、`importmd_test.go` を Proposed Changes の試験の一覧どおりに書き換える（旧形式の corpus を作るヘルパー `writeLegacyCorpus` と `mkRecord` を含む）。
     *   `./scripts/process/build.sh --backend-only` が、同じ理由（未定義・期待不一致）で失敗することを確認し、レッド記録に追記する。
-3.  [ ] **実装: 型と検証**
+3.  [x] **実装: 型と検証**
     *   `filename.go` を作る。`item.go` に `Record`、`RecordColumns`、`Columns` の更新、`NormRecord`、`SortRecords`・`SortItems`（日付順）、`AssignLocalIDs`、変換関数を実装する。`NormItem`・`ParseItems`・論理キー順の並べ替えを削除する。
     *   注意: `internal/kdb/backlog` は 1 つのパッケージなので、Step 3 から Step 8 までは 1 つのコンパイル単位である。Step 3〜7 の途中では `./scripts/process/build.sh --backend-only` は未実装の層のコンパイルエラーで失敗する。途中では、コンパイルエラーの一覧が、実装した層の分だけ減っていくことだけを確認する。試験が通ることの確認は Step 8 の終わりにまとめて行う。
-4.  [ ] **実装: 読み書き**
+4.  [x] **実装: 読み書き**
     *   `itemsio.go` を `Record` 版に置き換える（`ParseRecords`、`ParseRecordObject`、`ReadRecords`、`WriteRecords`、`CanonicalRecordBytes`、`CanonicalRecordArrayBytes`、`CompactRecordArrayBytes`）。
-5.  [ ] **実装: uuid 基準の同一性と検証、merge**
+5.  [x] **実装: uuid 基準の同一性と検証、merge**
     *   `collapse.go`（`Collapse`、`FindProblems`、`CheckStorable`、`Label`、`FileNameConflicts`）、`merge.go`、`errors.go` を実装する。
-6.  [ ] **実装: corpus**
+6.  [x] **実装: corpus**
     *   `corpus.go` を Proposed Changes のとおりに書き換える（`BuildChunks`、`manifestBytes`、書き出し側のチャンクの型を削除し、`readLegacyChunks` と `readRecordFiles` を実装する）。
-7.  [ ] **実装: DB**
+7.  [x] **実装: DB**
     *   `schema.sql`、`store.go`（`migrateSchema`、`GetByFileName`、`ReplaceRecords`、`ListAll` の並び、`DumpJSON`、列の追加）を実装する。
-8.  [ ] **実装: 操作と、パッケージの全試験の確認**
+8.  [x] **実装: 操作と、パッケージの全試験の確認**
     *   `ops_crud.go`（`selector`、`Add`・`Get`・`Update`・`Resolve` の変更、`fileNameConflictErr`、`MigrateUUIDs`）、`listfilter.go`、`importmd.go`、`ops_pipeline.go`、`register.go` を実装する。
     *   `./scripts/process/build.sh --backend-only` で `internal/kdb/backlog` の全試験が通ることを確認する。通らなければ、失敗した試験だけを直して再実行する。
     *   Step 1〜8 を 1 つのコミットにする（途中の状態では試験がコンパイルできないため）: `feat(tt): store backlog corpus as one file per record keyed by uuid`。
-9.  [ ] **テスト（レッド）: CLI の試験とガード試験**
+9.  [x] **テスト（レッド）: CLI の試験とガード試験**
     *   `tests/tt/tt_kdb_backlog_test.go` を Proposed Changes のとおりに書き換え・追加する。`tests/tt/tt_catalog_code_content_kdb_suite_test.go` に必須・禁止文字列を足す。
     *   `./scripts/process/build.sh --backend-only` が成功したあと、`./scripts/process/integration_test.sh --categories "tt" --specify "TestKdbBacklogHelpDescribesPerRecordCorpus|TestCatalogCodeContentKdbSuite"` を実行し、これら 2 つが想定どおりの理由（ヘルプに `--file-name` が無い、スキルに必須文字列が無い）で失敗することを確認し、レッド記録に書く。ほかの CLI の試験（`add` に `--file-name` を付ける・新形式の corpus など）は、Step 8 の実装で既に通る見込み。通らなければ想定外なので原因を調べる。
 10. [ ] **実装: ヘルプ**
@@ -868,7 +868,13 @@
 
 Step 1、Step 2、Step 9 で、実装の前に新しい試験が失敗することを確認した結果を、ここに追記する（試験名、失敗の理由、想定どおりかどうか）。
 
-（実装時に記入）
+*   **Step 1・2（`internal/kdb/backlog` の試験）**: `./scripts/process/build.sh --backend-only` が、`internal/kdb/backlog` のテストのコンパイルエラーで失敗した。理由は、未定義の `Record`、`CheckFileName`、`FileNameKey`、`RecordFileName`、`NormRecord`、`Item.FileName` である。新しい試験が参照する型と関数がまだ無いための失敗で、想定どおり。環境の不調ではない。
+*   **Step 8 の結果**: 実装後、同じ `--backend-only` ではなくフラグなしの `./scripts/process/build.sh` で、`internal/kdb/backlog` を含む全パッケージの試験が通った（コミット `a3f2174`）。
+*   **Step 9**: `integration_test.sh --specify "TestKdbBacklog|TestKdbTrack|TestKdbPaths|TestKdb_|TestCatalogCodeContentKdbSuite"` で、失敗したのは想定した 2 つだけだった。
+    *   `TestKdbBacklogHelpDescribesPerRecordCorpus`: ヘルプが旧形式のままで、`--file-name`、`unique`、`serial number`、`items/<file_name>.json`、`file_count`、`file_name_conflicts`、`reassign`、`backlog:<uuid>` などを含まず、`status`・`pack`・`unpack` のヘルプに `chunk` が残っているため。
+    *   `TestCatalogCodeContentKdbSuite`: `create-backlog-item.md` に `--file-name` が無いため。
+    *   新形式の corpus、git の実マージ（`TestKdbBacklogGitMergeNoConflict`）、旧形式からの移行、手編集の拒否、`file_name` の競合、`local_id` の振り直しの試験は、Step 8 の実装で最初から通った。想定どおり。
+    *   `pack`・`unpack` のヘルプは、旧形式を読む・消す説明として `legacy` と一緒に `chunk` を書くので、試験は「`chunk` を含むなら `legacy` も含む」に緩めた（計画の「`chunk` を含まない」を、この2つの操作に限って修正）。
 
 ## Documentation
 
