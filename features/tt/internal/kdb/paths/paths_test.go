@@ -69,10 +69,10 @@ func TestBuiltinBacklogEntry(t *testing.T) {
 	assert.Equal(t, "shared/kdb/backlog", e.ModulePath)
 	assert.Equal(t, "shared/kdb/backlog/corpus", e.CorpusPath)
 	assert.Equal(t, "tt kdb backlog status", e.StatusCmd)
-	assert.NotEmpty(t, e.DistillCmd)
-	assert.NotEmpty(t, e.DumpCmd)
-	assert.NotEmpty(t, e.MergeCmd)
-	assert.NotEmpty(t, e.PackCmd)
+	assert.Equal(t, "tt kdb backlog pack", e.PackCmd)
+	assert.Empty(t, e.DistillCmd, "distill, dump and merge were removed from the builtin backlog")
+	assert.Empty(t, e.DumpCmd)
+	assert.Empty(t, e.MergeCmd)
 
 	e2 := BuiltinBacklogEntry("other/kdb")
 	assert.Equal(t, "other/kdb/backlog", e2.ModulePath)
@@ -82,34 +82,52 @@ func TestBuiltinBacklogEntry(t *testing.T) {
 func TestForEntry_FeaturesLayout(t *testing.T) {
 	ws := t.TempDir()
 	e := registry.Entry{ID: "backlog", ModulePath: "features/backlog", CorpusPath: "features/backlog/corpus"}
-	p, err := ForEntry(ResolveInput{Workspace: ws, Today: "2026-01-02"}, e)
+	p, err := ForEntry(ResolveInput{Workspace: ws, Branch: "main", Today: "2026-01-02"}, e)
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(ws, "features", "backlog", "corpus"), p.CorpusDir)
-	assert.Equal(t, filepath.Join(ws, "features", "backlog", "data"), p.DataDir)
-	assert.Equal(t, filepath.Join(ws, "features", "backlog", "data", "backlog.sqlite"), p.DBPath)
-	assert.Equal(t, filepath.Join(ws, "features", "backlog", "data", "items.json"), p.DataJSON)
-	assert.Equal(t, filepath.Join(ws, "tmp", "kdb", "backlog"), p.TmpDir)
-	assert.Equal(t, filepath.Join(ws, "tmp", "kdb", "backlog", "items.json"), p.TmpJSON)
+	assert.Equal(t, filepath.Join(ws, "features", "backlog", "data", BranchID("main")), p.DataDir)
+	assert.Equal(t, filepath.Join(ws, "features", "backlog", "data", BranchID("main"), "backlog.sqlite"), p.DBPath)
+	assert.Equal(t, "main", p.Branch)
 	assert.Equal(t, "2026-01-02", p.Today)
 }
 
-func TestForEntry_SharedLayout(t *testing.T) {
+func TestForEntry_SharedLayoutIsPerBranch(t *testing.T) {
 	ws := t.TempDir()
 	e := BuiltinBacklogEntry("")
-	p, err := ForEntry(ResolveInput{Workspace: ws}, e)
+	pMain, err := ForEntry(ResolveInput{Workspace: ws, Branch: "main"}, e)
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join(ws, "shared", "kdb", "backlog", "corpus"), p.CorpusDir)
-	assert.Equal(t, filepath.Join(ws, "shared", "kdb", "backlog", "data"), p.DataDir)
-	assert.Equal(t, filepath.Join(ws, "shared", "kdb", "backlog", "data", "backlog.sqlite"), p.DBPath)
+	pFeature, err := ForEntry(ResolveInput{Workspace: ws, Branch: "feature/x"}, e)
+	require.NoError(t, err)
+
+	assert.Equal(t, filepath.Join(ws, "shared", "kdb", "backlog", "corpus"), pMain.CorpusDir)
+	assert.Equal(t, filepath.Join(ws, "shared", "kdb", "backlog", "data", BranchID("main")), pMain.DataDir)
+	assert.Equal(t, filepath.Join(ws, "shared", "kdb", "backlog", "data", BranchID("main"), "backlog.sqlite"), pMain.DBPath)
+	assert.NotEqual(t, pMain.DataDir, pFeature.DataDir, "each branch must have its own work store")
+}
+
+func TestForEntry_BranchFromGitWhenUnset(t *testing.T) {
+	ws := t.TempDir()
+	e := BuiltinBacklogEntry("")
+	_, err := ForEntry(ResolveInput{Workspace: ws}, e)
+	require.Error(t, err, "a non-git workspace without BL_BRANCH cannot derive the work store")
+}
+
+func TestForEntry_DataDirOverrideNeedsNoBranch(t *testing.T) {
+	ws := t.TempDir()
+	e := BuiltinBacklogEntry("")
+	p, err := ForEntry(ResolveInput{Workspace: ws, DataDir: filepath.Join(ws, "d")}, e)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(ws, "d"), p.DataDir)
+	assert.Empty(t, p.Branch)
 }
 
 func TestForEntry_ScriptsLayout(t *testing.T) {
 	ws := t.TempDir()
 	e := registry.Entry{ID: "backlog", ModulePath: "scripts/kdb/backlog", CorpusPath: "scripts/kdb/backlog/corpus"}
-	p, err := ForEntry(ResolveInput{Workspace: ws}, e)
+	p, err := ForEntry(ResolveInput{Workspace: ws, Branch: "main"}, e)
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join(ws, "scripts", "kdb", "backlog", "data"), p.DataDir)
-	assert.Equal(t, filepath.Join(filepath.Dir(p.CorpusDir), "data"), p.DataDir)
+	assert.Equal(t, filepath.Join(ws, "scripts", "kdb", "backlog", "data", BranchID("main")), p.DataDir)
+	assert.Equal(t, filepath.Join(filepath.Dir(p.CorpusDir), "data", BranchID("main")), p.DataDir)
 	assert.Regexp(t, `^\d{4}-\d{2}-\d{2}$`, p.Today)
 }
 
@@ -119,17 +137,15 @@ func TestForEntry_Overrides(t *testing.T) {
 	e := registry.Entry{ID: "backlog", ModulePath: "features/backlog", CorpusPath: "features/backlog/corpus"}
 	p, err := ForEntry(ResolveInput{
 		Workspace: ws,
+		Branch:    "main",
 		DataDir:   filepath.Join(other, "d"),
 		DBPath:    filepath.Join(other, "x.sqlite"),
 		CorpusDir: filepath.Join(other, "c"),
-		TmpDir:    filepath.Join(other, "t"),
 	}, e)
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(other, "d"), p.DataDir)
 	assert.Equal(t, filepath.Join(other, "x.sqlite"), p.DBPath)
 	assert.Equal(t, filepath.Join(other, "c"), p.CorpusDir)
-	assert.Equal(t, filepath.Join(other, "t"), p.TmpDir)
-	assert.Equal(t, filepath.Join(other, "d", "items.json"), p.DataJSON)
 }
 
 func TestForEntry_NonBacklogHasNoDBPath(t *testing.T) {
@@ -143,9 +159,11 @@ func TestForEntry_NonBacklogHasNoDBPath(t *testing.T) {
 func TestInputFromEnv(t *testing.T) {
 	t.Setenv("BL_DATA_DIR", "dd")
 	t.Setenv("BL_TODAY", "2026-05-05")
+	t.Setenv("BL_BRANCH", "feature/a")
 	t.Setenv("KDB_ROOT", "custom/kdb")
 	in := InputFromEnv("ws", "reg", "flag/kdb")
 	assert.Equal(t, "dd", in.DataDir)
+	assert.Equal(t, "feature/a", in.Branch)
 	assert.Equal(t, "2026-05-05", in.Today)
 	assert.Equal(t, "ws", in.Workspace)
 	assert.Equal(t, "flag/kdb", in.KdbRoot)
