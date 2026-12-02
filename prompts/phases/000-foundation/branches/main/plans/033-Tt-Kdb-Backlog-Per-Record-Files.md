@@ -753,7 +753,7 @@
     *   corpus の commit は `.cursor/skills/systematize-knowledge-database/SKILL.md` に従う。コミット: `chore(kdb): migrate backlog corpus to per-record files`。
 15. [x] **最終検証と総合判定**
     *   Verification Plan を実行し、総合判定を計画の末尾「総合判定結果」に記録する。
-16. [ ] **遠方知識の記録**
+16. [x] **遠方知識の記録**
     *   `git push` の前に、`record-far-knowledge` スキルに従って `./scripts/code/agent/record.sh` を実行する（アーキテクチャの変更: データモデルとスキーマの変更、corpus の形式、識別子の整理）。まず `--dry-run --print-payload` で内容を確かめる。ノートの例: 「backlog のテーブルの主キー (phase, branch, local_id) は DB の中だけの位置情報で、corpus・dump・data/items.json には保存しない。レコードの識別子は uuid で、restore のたびに local_id を (created_at, uuid) の順で振り直す」「backlog の corpus は 1 レコード 1 ファイルで、manifest.json は固定内容にする。レコード数やハッシュを入れると、別々の追加のたびに衝突する」。
     *   backlog 項目 `5316cfe5-…` の取り下げについてユーザーに確認し、了承があれば `./bin/tt kdb backlog resolve --uuid 5316cfe5-0771-42ab-9cd5-9d15eea432fb --state 取り下げ --decision "ファイルに local_id を保存せず、restore で振り直す方針（仕様 032 の R9）により不要"` を実行する。
 
