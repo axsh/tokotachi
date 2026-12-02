@@ -1,25 +1,25 @@
 class Tt < Formula
   desc "Tokotachi CLI - Project scaffolding and management tool"
   homepage "https://github.com/axsh/tokotachi"
-  version "0.10.0"
+  version "0.10.1"
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/axsh/tokotachi/releases/download/v0.10.0/tt_darwin_arm64.tar.gz"
-      sha256 "dcdae8f6165c32d94de7eafd01976a3db57d72bd67e55f8a97a60103c3517345"
+      url "https://github.com/axsh/tokotachi/releases/download/v0.10.1/tt_darwin_arm64.tar.gz"
+      sha256 "4f3bb1a405cd070b308d4cd810c7a2e1f3262a455a6b79c0104860f681d857db"
     else
-      url "https://github.com/axsh/tokotachi/releases/download/v0.10.0/tt_darwin_amd64.tar.gz"
-      sha256 "fde3fe7815e397f9dc9cf5903f2155cbc27534c408ef95a4372a51081bfc09b0"
+      url "https://github.com/axsh/tokotachi/releases/download/v0.10.1/tt_darwin_amd64.tar.gz"
+      sha256 "7a91df05e82b8f9c210a959167d34676ea93e7deaeb0dfda4d9c310dfc305221"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "https://github.com/axsh/tokotachi/releases/download/v0.10.0/tt_linux_arm64.tar.gz"
-      sha256 "6831ec925c887ca75e9ad2bc671e2512489c60b6b93e7ffb8a3da8ed2701b1f7"
+      url "https://github.com/axsh/tokotachi/releases/download/v0.10.1/tt_linux_arm64.tar.gz"
+      sha256 "a6b5aabd38405649c3111d065c576d726ee283c1bf320292a7a221c44c0f8cba"
     else
-      url "https://github.com/axsh/tokotachi/releases/download/v0.10.0/tt_linux_amd64.tar.gz"
-      sha256 "debc82b40b5baca4c022f23fbb7b08b7633e621ed0912253eca3048323350ae7"
+      url "https://github.com/axsh/tokotachi/releases/download/v0.10.1/tt_linux_amd64.tar.gz"
+      sha256 "b9786a68e707108bc0dd116305daf7286d105d5e698587aebe40e67dc94a3d06"
     end
   end
 

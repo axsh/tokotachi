@@ -1,12 +1,12 @@
 {
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Tokotachi CLI - Project scaffolding and management tool",
   "homepage": "https://github.com/axsh/tokotachi",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/axsh/tokotachi/releases/download/v0.10.0/tt_windows_amd64.zip",
-      "hash": "60df0d8fbb36088a2e2e9ea7d7c7e21c65c47f6dcacf7844716d89c4c34211dd"
+      "url": "https://github.com/axsh/tokotachi/releases/download/v0.10.1/tt_windows_amd64.zip",
+      "hash": "3d82a96b9e5b660aa5af9f4cbba9f54b8ac5d97b3967f469926d3a2e2a0f41c3"
     }
   },
   "bin": "tt.exe",
