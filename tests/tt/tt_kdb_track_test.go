@@ -33,9 +33,8 @@ func newKdbWorkspace(t *testing.T, designdbStatus string) string {
 		kdbEntry("backlog", "echo backlog-unused") +
 		kdbEntry("designdb", designdbStatus)
 	mustWrite(t, filepath.Join(ws, "shared", "kdb", "registry.yaml"), reg)
-	if err := os.MkdirAll(filepath.Join(ws, "shared", "kdb", "backlog", "corpus"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	// The backlog corpus is left absent: a missing corpus is an empty corpus for the builtin
+	// backlog, whereas an existing corpus directory without manifest.json is an error.
 	if err := os.MkdirAll(filepath.Join(ws, "shared", "kdb", "designdb", "corpus"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +286,7 @@ func TestKdb_UnknownIDAndOp(t *testing.T) {
 
 func TestKdb_BacklogIsWiredBuiltin(t *testing.T) {
 	ws := newKdbWorkspace(t, "echo ok")
-	out, stderr, code := runKdbTT(t, nil, "kdb", "backlog", "list", "--workspace", ws)
+	out, stderr, code := runKdbTT(t, blEnv(), "kdb", "backlog", "list", "--workspace", ws)
 	if code != 0 {
 		t.Fatalf("backlog list exit %d\n%s\n%s", code, out, stderr)
 	}
@@ -299,7 +298,7 @@ func TestKdb_BacklogIsWiredBuiltin(t *testing.T) {
 
 func TestKdbBacklog_WorksWithoutRegistry(t *testing.T) {
 	ws := t.TempDir()
-	out, stderr, code := runKdbTT(t, nil, "kdb", "backlog", "list", "--workspace", ws)
+	out, stderr, code := runKdbTT(t, blEnv(), "kdb", "backlog", "list", "--workspace", ws)
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, stderr)
 	}
@@ -311,7 +310,7 @@ func TestKdbBacklog_WorksWithoutRegistry(t *testing.T) {
 
 func TestKdbTrack_StatusAllPartialFailureExits1(t *testing.T) {
 	ws := newKdbWorkspace(t, `echo '{"ok":false,"error":"boom"}'`)
-	out, stderr, code := runKdbTT(t, nil, "kdb-track", "status-all", "--workspace", ws)
+	out, stderr, code := runKdbTT(t, blEnv(), "kdb-track", "status-all", "--workspace", ws)
 	if code != 1 {
 		t.Fatalf("want exit 1, got %d\n%s\n%s", code, out, stderr)
 	}

@@ -59,10 +59,6 @@ func blItemMaps(t *testing.T, m map[string]any) []map[string]any {
 	return out
 }
 
-func blDataJSONPath(ws string) string {
-	return filepath.Join(ws, "features", "backlog", "data", "items.json")
-}
-
 func blCorpusDir(ws string) string {
 	return filepath.Join(ws, "features", "backlog", "corpus")
 }
@@ -74,19 +70,6 @@ func blWriteJSON(t *testing.T, path string, v any) {
 		t.Fatal(err)
 	}
 	mustWrite(t, path, string(raw))
-}
-
-// blSync refreshes data/items.json from the database and the previous data
-// (dump, merge) and writes the corpus (pack). prefer is passed to merge when set.
-func blSync(t *testing.T, ws, prefer string) {
-	t.Helper()
-	blMustOK(t, ws, "dump")
-	if prefer != "" {
-		blMustOK(t, ws, "merge", "--prefer", prefer)
-	} else {
-		blMustOK(t, ws, "merge")
-	}
-	blMustOK(t, ws, "pack")
 }
 
 func TestKdbBacklogHelpDescribesPerRecordCorpus(t *testing.T) {
@@ -102,15 +85,10 @@ func TestKdbBacklogHelpDescribesPerRecordCorpus(t *testing.T) {
 		}
 		return out
 	}
-	ops := []string{"add", "list", "get", "update", "resolve", "status", "distill", "dump", "merge",
-		"pack", "unpack", "restore", "import-md", "migrate-uuids"}
+	ops := []string{"add", "list", "get", "update", "resolve", "status", "pack", "import-md", "migrate-uuids"}
 	for _, op := range ops {
-		out := help(op)
-		if strings.Contains(strings.ToLower(out), "chunk") {
-			// Only the two operations that read or remove the old format may mention it, as legacy.
-			if (op != "pack" && op != "unpack") || !strings.Contains(strings.ToLower(out), "legacy") {
-				t.Errorf("%s help must not describe chunks (except as legacy in pack/unpack):\n%s", op, out)
-			}
+		if out := help(op); strings.Contains(strings.ToLower(out), "chunk") {
+			t.Errorf("%s help must not describe the former chunk layout:\n%s", op, out)
 		}
 	}
 	mustHave := map[string][]string{
@@ -120,10 +98,8 @@ func TestKdbBacklogHelpDescribesPerRecordCorpus(t *testing.T) {
 		"update":        {"--uuid", "--file-name"},
 		"resolve":       {"--uuid"},
 		"list":          {"file_name"},
-		"pack":          {"format_version", "items/<file_name>.json", "file_count"},
-		"status":        {"file_name"},
-		"restore":       {"local_id", "reassign"},
-		"merge":         {"file_name_conflicts"},
+		"pack":          {"format_version", "items/<aa>/<bb>/<uuid>.json"},
+		"status":        {"format_version 3", "notes"},
 		"import-md":     {"file_name"},
 		"migrate-uuids": {"file_name"},
 	}
@@ -137,87 +113,13 @@ func TestKdbBacklogHelpDescribesPerRecordCorpus(t *testing.T) {
 	}
 }
 
-func TestKdbBacklogMergeFileNameConflict(t *testing.T) {
-	ws := newBacklogWorkspace(t, "features/backlog")
-	local := blAdd(t, ws, "local item", "--file-name", "shared-name")
-	blMustOK(t, ws, "dump")
-
-	// Another clone added a different item (a different uuid) with the same name in another case.
-	other := blAdd(t, newBacklogWorkspace(t, "features/backlog"), "remote item", "--file-name", "SHARED-NAME")
-	blWriteJSON(t, blDataJSONPath(ws), []any{other})
-
-	m, raw, code := blRun(t, ws, "merge")
-	if code != 0 || m["ok"] != true {
-		t.Fatalf("a file_name conflict reports through merge with exit 0: %d\n%s", code, raw)
-	}
-	d := blData(m)
-	if d["restored"] != false {
-		t.Fatalf("restored must be false: %v", d)
-	}
-	conflicts, _ := d["merge"].(map[string]any)["file_name_conflicts"].([]any)
-	if len(conflicts) != 1 {
-		t.Fatalf("file_name_conflicts = %v", conflicts)
-	}
-	seen := map[string]string{}
-	for _, party := range conflicts[0].(map[string]any)["items"].([]any) {
-		p := party.(map[string]any)
-		seen[p["uuid"].(string)] = p["title"].(string)
-	}
-	if seen[local["uuid"].(string)] != "local item" || seen[other["uuid"].(string)] != "remote item" {
-		t.Fatalf("both parties must be reported with uuid and title: %v", seen)
-	}
-	// --prefer resolves uuid conflicts only; the file_name conflict stays.
-	m, _, code = blRun(t, ws, "merge", "--prefer", "tmp")
-	if code != 0 || blData(m)["restored"] != false {
-		t.Fatalf("--prefer must not resolve a file_name conflict: %d %v", code, m)
-	}
-	if _, _, code := blRun(t, ws, "pack"); code != 1 {
-		t.Fatalf("pack with a file_name conflict must exit 1, got %d", code)
-	}
-	if _, _, code := blRun(t, ws, "distill"); code != 1 {
-		t.Fatalf("distill with a file_name conflict must exit 1, got %d", code)
-	}
-}
-
-func TestKdbBacklogRestoreReassignsLocalIDs(t *testing.T) {
-	src := newBacklogWorkspace(t, "features/backlog")
-	var recs []map[string]any
-	for i, day := range []string{"2026-03-03", "2026-01-01", "2026-02-02"} {
-		env := append(blEnv(), "BL_TODAY="+day)
-		args := append(blAddArgs(fmt.Sprintf("item %d", i), fmt.Sprintf("restore-order-%d", i)), "--workspace", src)
-		out, stderr, code := runKdbTT(t, env, append([]string{"kdb", "backlog"}, args...)...)
-		if code != 0 {
-			t.Fatalf("add: exit %d\n%s\n%s", code, out, stderr)
-		}
-		it := firstLineJSON(t, out)["item"].(map[string]any)
-		delete(it, "local_id") // the table primary key is never stored
-		recs = append(recs, it)
-	}
-
-	ws := newBacklogWorkspace(t, "features/backlog")
-	blWriteJSON(t, blDataJSONPath(ws), recs)
-	blMustOK(t, ws, "restore")
-
-	items := blItemMaps(t, blMustOK(t, ws, "list", "--include-closed", "1", "--sort", "local_id"))
-	if len(items) != 3 {
-		t.Fatalf("restored %d items", len(items))
-	}
-	// local_id follows created_at: 2026-01-01 -> 000, 2026-02-02 -> 001, 2026-03-03 -> 002.
-	want := []string{"item 1", "item 2", "item 0"}
-	for i, it := range items {
-		if it["local_id"] != fmt.Sprintf("%03d", i) || it["title"] != want[i] {
-			t.Fatalf("position %d: %v (want title %s)", i, it, want[i])
-		}
-	}
-}
-
 func TestKdbBacklogGitMergeNoConflict(t *testing.T) {
 	requireGit(t)
 	// origin: registry, .gitignore, and a packed corpus holding one seed record.
 	origin := newBacklogWorkspace(t, "features/backlog")
 	mustWrite(t, filepath.Join(origin, ".gitignore"), "features/backlog/data/\ntmp/\n")
 	seed := blAdd(t, origin, "seed item", "--file-name", "seed-record")
-	blSync(t, origin, "")
+	blMustOK(t, origin, "pack")
 	blGitMust(t, origin, "init", "-q")
 	blGitMust(t, origin, "checkout", "-q", "-B", "main")
 	blGitMust(t, origin, "add", "-A")
@@ -230,43 +132,43 @@ func TestKdbBacklogGitMergeNoConflict(t *testing.T) {
 	clone := func(name string) string {
 		dir := filepath.Join(t.TempDir(), name)
 		blGitMust(t, origin, "clone", "-q", origin, dir)
-		blMustOK(t, dir, "unpack")
-		blMustOK(t, dir, "restore")
 		return dir
 	}
 	r1, r2 := clone("r1"), clone("r2")
 
-	// Scenario 1: different records added in two clones never conflict.
-	blAdd(t, r1, "item x", "--file-name", "acs-implicit-tag-keeps-baseline")
-	blSync(t, r1, "")
+	// Scenario 1: records added in two clones never conflict. Each clone imports the
+	// corpus on its first command and then writes only its own record.
+	x := blAdd(t, r1, "item x", "--file-name", "item-x")
+	blMustOK(t, r1, "pack")
 	blGitMust(t, r1, "add", "-A")
 	blGitMust(t, r1, "commit", "-q", "-m", "add x")
 
-	blAdd(t, r2, "item y", "--file-name", "manifest-stable-id-field-name")
-	blSync(t, r2, "")
+	y := blAdd(t, r2, "item y", "--file-name", "item-y")
+	blMustOK(t, r2, "pack")
 	blGitMust(t, r2, "add", "-A")
 	blGitMust(t, r2, "commit", "-q", "-m", "add y")
 
 	if out, code := blGit(t, r2, "pull", "--no-rebase", "--no-edit", r1, "main"); code != 0 || strings.Contains(out, "CONFLICT") {
 		t.Fatalf("adding different records must merge cleanly: exit %d\n%s", code, out)
 	}
-	files := blCorpusFiles(t, r2)
-	wantFiles := []string{"acs-implicit-tag-keeps-baseline.json", "manifest-stable-id-field-name.json", "seed-record.json"}
-	if strings.Join(files, ",") != strings.Join(wantFiles, ",") {
-		t.Fatalf("corpus/items after merge = %v, want %v", files, wantFiles)
+	wantFiles := []string{
+		blShardRel(seed["uuid"].(string)),
+		blShardRel(x["uuid"].(string)),
+		blShardRel(y["uuid"].(string)),
+	}
+	sort.Strings(wantFiles)
+	if got := blCorpusFiles(t, r2); strings.Join(got, ",") != strings.Join(wantFiles, ",") {
+		t.Fatalf("corpus files after merge = %v, want %v", got, wantFiles)
 	}
 	manifestAfter, _ := os.ReadFile(filepath.Join(blCorpusDir(r2), "manifest.json"))
 	if string(manifestAfter) != string(manifestBefore) || string(manifestAfter) != blFixedManifest {
 		t.Fatalf("manifest.json must not change:\n%q\n%q", manifestBefore, manifestAfter)
 	}
 
-	// Scenario 2: unpack, dump and merge bring in the other clone's record; local_id stays unique.
-	// Dump first: unpack overwrites data/items.json, dump writes to tmp/.
-	blMustOK(t, r2, "dump")
-	blMustOK(t, r2, "unpack")
-	m := blData(blMustOK(t, r2, "merge"))
-	if m["restored"] != true {
-		t.Fatalf("merge must restore: %v", m)
+	// Scenario 2: the work store of r2 was filled before the pull, so it does not hold x.
+	// Removing it makes the next command import the merged corpus, with distinct local_id values.
+	if err := os.RemoveAll(blStoreDir(r2)); err != nil {
+		t.Fatal(err)
 	}
 	items := blItemMaps(t, blMustOK(t, r2, "list", "--include-closed", "1"))
 	ids := map[string]bool{}
@@ -274,37 +176,40 @@ func TestKdbBacklogGitMergeNoConflict(t *testing.T) {
 		ids[it["local_id"].(string)] = true
 	}
 	if len(items) != 3 || len(ids) != 3 {
-		t.Fatalf("want three items with distinct local_id: %v", items)
+		t.Fatalf("want three items with distinct local_id after import: %v", items)
 	}
 
 	// Scenario 3: both clones change the same record; only that record's file conflicts.
 	blMustOK(t, r1, "update", "--uuid", seed["uuid"].(string), "--title", "title from r1")
-	blSync(t, r1, "tmp")
+	blMustOK(t, r1, "pack")
 	blGitMust(t, r1, "add", "-A")
 	blGitMust(t, r1, "commit", "-q", "-m", "r1 retitles seed")
 
 	blMustOK(t, r2, "update", "--uuid", seed["uuid"].(string), "--title", "title from r2")
-	blSync(t, r2, "tmp")
+	blMustOK(t, r2, "pack")
 	blGitMust(t, r2, "add", "-A")
 	blGitMust(t, r2, "commit", "-q", "-m", "r2 retitles seed")
 
 	out, code := blGit(t, r2, "pull", "--no-rebase", "--no-edit", r1, "main")
 	if code == 0 {
-		t.Fatalf("changing the same line of the same record must conflict:\n%s", out)
+		t.Fatalf("changing the same record in two clones must conflict:\n%s", out)
 	}
 	conflicted := strings.Fields(blGitMust(t, r2, "diff", "--name-only", "--diff-filter=U"))
-	if len(conflicted) != 1 || conflicted[0] != "features/backlog/corpus/items/seed-record.json" {
-		t.Fatalf("only the changed record may conflict, got %v", conflicted)
+	want := "features/backlog/corpus/" + blShardRel(seed["uuid"].(string))
+	if len(conflicted) != 1 || conflicted[0] != want {
+		t.Fatalf("only the changed record may conflict, want [%s], got %v", want, conflicted)
 	}
 }
 
 func TestKdbBacklogMigratesLegacyChunkCorpus(t *testing.T) {
 	src := newBacklogWorkspace(t, "features/backlog")
 	var arr []any
+	var uuids []string
 	for i := 0; i < 3; i++ {
 		it := blAdd(t, src, fmt.Sprintf("legacy %d", i), "--file-name", fmt.Sprintf("src-%d", i))
 		delete(it, "file_name") // the old format has no file_name; local_id is kept
 		arr = append(arr, it)
+		uuids = append(uuids, it["uuid"].(string))
 	}
 	chunk, err := json.MarshalIndent(arr, "", "  ")
 	if err != nil {
@@ -325,62 +230,61 @@ func TestKdbBacklogMigratesLegacyChunkCorpus(t *testing.T) {
 	mustWrite(t, filepath.Join(corpus, "items", "chunk-0000.json"), string(chunk))
 	blWriteJSON(t, filepath.Join(corpus, "manifest.json"), manifest)
 
-	u := blData(blMustOK(t, ws, "unpack"))
-	if u["item_count"] != float64(3) {
-		t.Fatalf("unpack of a legacy corpus: %v", u)
+	// The first status migrates the corpus to the shard layout and imports it.
+	m, raw, code := blRun(t, ws, "status")
+	if code != 0 || m["ok"] != true {
+		t.Fatalf("status over a legacy corpus: exit %d\n%s", code, raw)
 	}
-	dataRaw, _ := os.ReadFile(blDataJSONPath(ws))
-	if strings.Contains(string(dataRaw), "local_id") {
-		t.Fatalf("data/items.json must not carry local_id:\n%s", dataRaw)
+	if !blHasNote(m, "migrated from format_version 1 to 3") {
+		t.Fatalf("status must report the migration under notes: %v", m["notes"])
 	}
-	var recs []map[string]any
-	if err := json.Unmarshal(dataRaw, &recs); err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range recs {
-		if r["file_name"] != r["uuid"] {
-			t.Fatalf("a legacy record must get file_name == uuid: %v", r)
-		}
-	}
-	blMustOK(t, ws, "restore")
-	before := blMustOK(t, ws, "list", "--include-closed", "1")["total"]
-
-	p := blData(blMustOK(t, ws, "pack"))
-	if p["item_count"] != float64(3) || p["file_count"] != float64(3) {
-		t.Fatalf("pack: %v", p)
+	st := blData(m)
+	if st["dirty"] != false || st["item_count"] != float64(3) {
+		t.Fatalf("status after migration: %v", st)
 	}
 	if _, err := os.Stat(filepath.Join(corpus, "items", "chunk-0000.json")); err == nil {
-		t.Fatalf("the legacy chunk file must be removed by pack")
+		t.Fatalf("the legacy chunk file must be removed by the migration")
 	}
 	got, _ := os.ReadFile(filepath.Join(corpus, "manifest.json"))
 	if string(got) != blFixedManifest {
 		t.Fatalf("manifest after migration:\n%q", got)
 	}
-	var uuids []string
-	for _, r := range recs {
-		uuids = append(uuids, r["uuid"].(string)+".json")
+	want := make([]string, 0, len(uuids))
+	for _, u := range uuids {
+		want = append(want, blShardRel(u))
 	}
-	sort.Strings(uuids)
-	if names := blCorpusFiles(t, ws); strings.Join(names, ",") != strings.Join(uuids, ",") {
-		t.Fatalf("corpus/items = %v, want %v", names, uuids)
+	sort.Strings(want)
+	if names := blCorpusFiles(t, ws); strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("corpus files = %v, want %v", names, want)
 	}
-	if p2 := blData(blMustOK(t, ws, "pack")); p2["written"] != float64(0) {
-		t.Fatalf("second pack must write nothing: %v", p2)
+
+	// A second run has nothing left to migrate.
+	m2 := blMustOK(t, ws, "status")
+	if blHasNote(m2, "migrated") {
+		t.Fatalf("the second status must not migrate again: %v", m2["notes"])
 	}
-	st := blData(blMustOK(t, ws, "status"))
-	if st["dirty"] != false || st["corpus_hash"] != st["db_hash"] {
-		t.Fatalf("status after migration: %v", st)
+	if n := blMustOK(t, ws, "list", "--include-closed", "1")["total"]; n != float64(3) {
+		t.Fatalf("item count after migration = %v, want 3", n)
 	}
-	if after := blMustOK(t, ws, "list", "--include-closed", "1")["total"]; after != before {
-		t.Fatalf("item count changed by migration: %v -> %v", before, after)
+}
+
+// blHasNote reports whether one of the notes of a command result contains sub.
+func blHasNote(m map[string]any, sub string) bool {
+	notes, _ := m["notes"].([]any)
+	for _, n := range notes {
+		if s, ok := n.(string); ok && strings.Contains(s, sub) {
+			return true
+		}
 	}
+	return false
 }
 
 func TestKdbBacklogRejectsHandEditedRecordFiles(t *testing.T) {
 	ws := newBacklogWorkspace(t, "features/backlog")
 	it := blAdd(t, ws, "hand edited", "--file-name", "hand-edited")
-	blSync(t, ws, "")
-	path := filepath.Join(blCorpusDir(ws), "items", "hand-edited.json")
+	uuid := it["uuid"].(string)
+	blMustOK(t, ws, "pack")
+	path := filepath.Join(blCorpusDir(ws), filepath.FromSlash(blShardRel(uuid)))
 	original, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -389,13 +293,13 @@ func TestKdbBacklogRejectsHandEditedRecordFiles(t *testing.T) {
 	if err := json.Unmarshal(original, &rec); err != nil {
 		t.Fatal(err)
 	}
-	if rec["uuid"] != it["uuid"] {
+	if rec["uuid"] != uuid {
 		t.Fatalf("record file: %v", rec)
 	}
 
 	mutations := map[string]func(map[string]any){
-		"file_name differs from the file name": func(m map[string]any) { m["file_name"] = "other-name" },
-		"local_id was added":                   func(m map[string]any) { m["local_id"] = "000" },
+		"local_id was added":                 func(m map[string]any) { m["local_id"] = "000" },
+		"uuid does not match the shard path": func(m map[string]any) { m["uuid"] = "550e8400-e29b-41d4-a716-446655440000" },
 	}
 	for label, mutate := range mutations {
 		edited := map[string]any{}
@@ -404,11 +308,9 @@ func TestKdbBacklogRejectsHandEditedRecordFiles(t *testing.T) {
 		}
 		mutate(edited)
 		blWriteJSON(t, path, edited)
-		for _, op := range []string{"unpack", "status"} {
-			m, raw, code := blRun(t, ws, op)
-			if code != 1 || m["ok"] != false || !strings.Contains(m["error"].(string), "hand-edited.json") {
-				t.Errorf("%s after %q: want exit 1 naming the file, got %d\n%s", op, label, code, raw)
-			}
+		m, raw, code := blRun(t, ws, "status")
+		if code != 1 || m["ok"] != false || !strings.Contains(m["error"].(string), uuid+".json") {
+			t.Errorf("status after %q: want exit 1 naming the file, got %d\n%s", label, code, raw)
 		}
 		mustWrite(t, path, string(original))
 	}

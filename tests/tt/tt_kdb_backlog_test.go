@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -12,14 +13,16 @@ import (
 	"testing"
 )
 
-// blFixedManifest is the whole manifest.json of a format_version 2 corpus.
-const blFixedManifest = "{\n  \"kdb\": \"backlog\",\n  \"format_version\": 2\n}\n"
+// blFixedManifest is the whole manifest.json of a format_version 3 corpus.
+const blFixedManifest = "{\n  \"kdb\": \"backlog\",\n  \"format_version\": 3\n}\n"
 
 const blPhase = "000-foundation"
 const blBranch = "main"
 
 // backlogRegistry returns a registry containing only the builtin backlog entry
 // rooted at module (for example "features/backlog" or "scripts/kdb/backlog").
+// The registry format still requires the distill, dump and merge commands for every
+// entry; the builtin backlog ignores them.
 func backlogRegistry(module string) string {
 	return "version: 1\nkdbs:\n" +
 		"  - id: backlog\n" +
@@ -48,7 +51,7 @@ func blEnv() []string {
 		}
 		env = append(env, kv)
 	}
-	return append(env, "BL_TODAY=2026-11-18")
+	return append(env, "BL_TODAY=2026-11-18", "BL_BRANCH="+blBranch)
 }
 
 // blRun runs `tt kdb backlog <args...> --workspace ws` and returns the first JSON line.
@@ -109,16 +112,45 @@ func blAddArgs(title, fileName string) []string {
 	return []string{"add", "--phase", blPhase, "--branch", blBranch, "--title", title, "--kind", "確認事項", "--file-name", fileName}
 }
 
-// blCorpusFiles lists the file names under corpus/items of the default layout.
+// blBranchDir is the work-store folder of blBranch: the name itself (it has no
+// characters to replace) followed by "-" and the first 8 hex digits of its SHA-256.
+func blBranchDir() string {
+	sum := sha256.Sum256([]byte(blBranch))
+	return blBranch + "-" + hex.EncodeToString(sum[:])[:8]
+}
+
+// blStoreDir is the work-store folder of blBranch in the default features/backlog layout.
+func blStoreDir(ws string) string {
+	return filepath.Join(ws, "features", "backlog", "data", blBranchDir())
+}
+
+// blShardRel is the corpus path of a record: items/<aa>/<bb>/<uuid>.json, where aa and
+// bb are the first four hex digits of the uuid.
+func blShardRel(uuid string) string {
+	return "items/" + uuid[0:2] + "/" + uuid[2:4] + "/" + uuid + ".json"
+}
+
+// blCorpusFiles lists every file under corpus/items of the default layout, relative to
+// the corpus directory with slashes, sorted.
 func blCorpusFiles(t *testing.T, ws string) []string {
 	t.Helper()
-	entries, err := os.ReadDir(filepath.Join(ws, "features", "backlog", "corpus", "items"))
-	if err != nil {
-		t.Fatalf("read corpus/items: %v", err)
-	}
+	root := blCorpusDir(ws)
 	var names []string
-	for _, e := range entries {
-		names = append(names, e.Name())
+	err := filepath.WalkDir(filepath.Join(root, "items"), func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			names = append(names, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk corpus/items: %v", err)
 	}
 	sort.Strings(names)
 	return names
@@ -132,8 +164,7 @@ func blData(m map[string]any) map[string]any { return m["data"].(map[string]any)
 
 func TestKdbBacklogHelpWithoutDB(t *testing.T) {
 	ws := newBacklogWorkspace(t, "features/backlog")
-	ops := []string{"add", "list", "get", "update", "resolve", "status", "distill", "dump", "merge",
-		"pack", "unpack", "restore", "import-md", "migrate-uuids"}
+	ops := []string{"add", "list", "get", "update", "resolve", "status", "pack", "import-md", "migrate-uuids"}
 	for _, op := range ops {
 		for _, via := range [][]string{
 			{"kdb", "backlog", op, "help", "--workspace", ws},
@@ -399,176 +430,94 @@ func TestKdbBacklogRoundTrip(t *testing.T) {
 	a := blAdd(t, ws, "first", "--problem", "日本語 <tag> & \"quote\"\nline2")
 	b := blAdd(t, ws, "second")
 
-	blMustOK(t, ws, "distill")
-	d := blData(blMustOK(t, ws, "dump"))
-	if d["item_count"] != float64(2) {
-		t.Fatalf("dump: %v", d)
-	}
-	mg := blData(blMustOK(t, ws, "merge"))
-	if mg["restored"] != true || mg["merge"].(map[string]any)["conflict_count"] != float64(0) {
-		t.Fatalf("merge: %v", mg)
-	}
 	p1 := blData(blMustOK(t, ws, "pack"))
 	hash := p1["content_hash"].(string)
-	if len(hash) != 64 || p1["item_count"] != float64(2) {
+	if len(hash) != 64 || p1["item_count"] != float64(2) || p1["written"] != float64(2) || p1["removed"] != float64(0) {
 		t.Fatalf("pack: %v", p1)
 	}
-	manifestPath := filepath.Join(ws, "features", "backlog", "corpus", "manifest.json")
+	manifestPath := filepath.Join(blCorpusDir(ws), "manifest.json")
 	manifest1, err := os.ReadFile(manifestPath)
 	if err != nil {
 		t.Fatal(err)
-	}
-
-	// Re-running the whole flow keeps the content hash and the manifest bytes.
-	blMustOK(t, ws, "distill")
-	blMustOK(t, ws, "dump")
-	blMustOK(t, ws, "merge")
-	p2 := blData(blMustOK(t, ws, "pack"))
-	if p2["content_hash"] != hash {
-		t.Fatalf("content_hash changed: %v -> %v", hash, p2["content_hash"])
-	}
-	manifest2, _ := os.ReadFile(manifestPath)
-	if string(manifest1) != string(manifest2) {
-		t.Fatalf("manifest changed although content did not:\n%s\n%s", manifest1, manifest2)
-	}
-	if p2["written"] != float64(0) || p2["removed"] != float64(0) {
-		t.Fatalf("re-pack must not rewrite anything: %v", p2)
 	}
 	// The manifest is fixed: it carries no count, hash or time, so two clones
 	// that add different records never both change it.
 	if string(manifest1) != blFixedManifest {
 		t.Fatalf("manifest is not the fixed content:\n%q", manifest1)
 	}
-	if _, ok := p1["chunk_count"]; ok || p1["file_count"] != float64(2) || p1["written"] != float64(2) {
-		t.Fatalf("pack result shape: %v", p1)
-	}
-	// One file per record, named by file_name, without local_id.
-	wantFiles := []string{a["file_name"].(string) + ".json", b["file_name"].(string) + ".json"}
+
+	// One file per record at its shard path, with no local_id.
+	wantFiles := []string{blShardRel(a["uuid"].(string)), blShardRel(b["uuid"].(string))}
 	sort.Strings(wantFiles)
 	if got := blCorpusFiles(t, ws); strings.Join(got, ",") != strings.Join(wantFiles, ",") {
-		t.Fatalf("corpus/items = %v, want %v", got, wantFiles)
+		t.Fatalf("corpus files = %v, want %v", got, wantFiles)
 	}
-	for _, name := range wantFiles {
-		body, err := os.ReadFile(filepath.Join(ws, "features", "backlog", "corpus", "items", name))
+	for _, rel := range wantFiles {
+		body, err := os.ReadFile(filepath.Join(blCorpusDir(ws), filepath.FromSlash(rel)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		var rec map[string]any
 		if err := json.Unmarshal(body, &rec); err != nil {
-			t.Fatalf("%s: %v", name, err)
+			t.Fatalf("%s: %v", rel, err)
 		}
-		if _, has := rec["local_id"]; has || rec["file_name"] != strings.TrimSuffix(name, ".json") {
-			t.Fatalf("%s: record must have no local_id and file_name must match: %v", name, rec)
+		if _, has := rec["local_id"]; has || blShardRel(rec["uuid"].(string)) != rel {
+			t.Fatalf("%s: record must have no local_id and must sit at its shard path: %v", rel, rec)
 		}
 	}
-	dataRaw, _ := os.ReadFile(filepath.Join(ws, "features", "backlog", "data", "items.json"))
-	if strings.Contains(string(dataRaw), "local_id") {
-		t.Fatalf("data/items.json must not contain local_id:\n%s", dataRaw)
+	if _, err := os.Stat(filepath.Join(ws, "features", "backlog", "data", "items.json")); err == nil {
+		t.Fatalf("data/items.json must not be written any more")
 	}
 
+	// Pack again: nothing is written and the manifest bytes stay.
+	p2 := blData(blMustOK(t, ws, "pack"))
+	if p2["content_hash"] != hash || p2["written"] != float64(0) || p2["removed"] != float64(0) {
+		t.Fatalf("re-pack must not rewrite anything: %v", p2)
+	}
+	manifest2, _ := os.ReadFile(manifestPath)
+	if string(manifest2) != string(manifest1) {
+		t.Fatalf("manifest changed although content did not:\n%s\n%s", manifest1, manifest2)
+	}
 	st := blData(blMustOK(t, ws, "status"))
 	if st["dirty"] != false || st["db_hash"] != hash || st["corpus_hash"] != hash {
 		t.Fatalf("status after pack: %v", st)
 	}
 
-	// Drop the cache and the expanded data; rebuild from the corpus only.
-	if err := os.RemoveAll(filepath.Join(ws, "features", "backlog", "data")); err != nil {
+	// Drop the work store: the next status imports every record from the corpus.
+	if err := os.RemoveAll(blStoreDir(ws)); err != nil {
 		t.Fatal(err)
 	}
 	st = blData(blMustOK(t, ws, "status"))
-	if st["dirty"] != true || st["item_count"] != float64(0) {
-		t.Fatalf("empty cache must be dirty: %v", st)
-	}
-	u := blData(blMustOK(t, ws, "unpack"))
-	if u["content_hash"] != hash || u["item_count"] != float64(2) {
-		t.Fatalf("unpack: %v", u)
-	}
-	r := blData(blMustOK(t, ws, "restore"))
-	if r["restored"] != float64(2) {
-		t.Fatalf("restore: %v", r)
+	if st["dirty"] != false || st["item_count"] != float64(2) || st["db_hash"] != hash {
+		t.Fatalf("status must import the corpus into a missing work store: %v", st)
 	}
 	for _, it := range []map[string]any{a, b} {
 		g := blMustOK(t, ws, "get", "--uuid", it["uuid"].(string))["item"].(map[string]any)
 		if g["title"] != it["title"] || g["problem"] != it["problem"] {
-			t.Fatalf("item lost after restore: %v vs %v", g, it)
+			t.Fatalf("item lost after import: %v vs %v", g, it)
 		}
 	}
-	st = blData(blMustOK(t, ws, "status"))
-	if st["dirty"] != false || st["db_hash"] != hash {
-		t.Fatalf("status after restore: %v", st)
-	}
 
-	// A local change makes it dirty and changes the hash.
-	blMustOK(t, ws, append(append([]string{"update"}, blKeyArgs(a)...), "--title", "changed")...)
+	// A local change makes the work store dirty; pack writes only that record.
+	blMustOK(t, ws, "update", "--uuid", a["uuid"].(string), "--title", "changed")
 	st = blData(blMustOK(t, ws, "status"))
-	if st["dirty"] != true || st["db_hash"] == hash {
+	if st["dirty"] != true || st["changed"] != float64(1) || st["added"] != float64(0) || st["db_hash"] == hash {
 		t.Fatalf("status after update: %v", st)
 	}
-}
-
-func TestKdbBacklogMergeConflict(t *testing.T) {
-	ws := newBacklogWorkspace(t, "features/backlog")
-	a := blAdd(t, ws, "local title")
-	blMustOK(t, ws, "dump")
-
-	// The "corpus" side holds the same key with different content.
-	other := map[string]any{}
-	for k, v := range a {
-		other[k] = v
+	p3 := blData(blMustOK(t, ws, "pack"))
+	if p3["written"] != float64(1) || p3["removed"] != float64(0) {
+		t.Fatalf("pack after one update: %v", p3)
 	}
-	other["title"] = "corpus title"
-	raw, _ := json.Marshal([]any{other})
-	dataJSON := filepath.Join(ws, "features", "backlog", "data", "items.json")
-	mustWrite(t, dataJSON, string(raw))
-
-	m, out, code := blRun(t, ws, "merge")
-	if code != 0 || m["ok"] != true {
-		t.Fatalf("merge conflict must exit 0 with ok=true: %d\n%s", code, out)
-	}
-	d := blData(m)
-	merge := d["merge"].(map[string]any)
-	if d["restored"] != false || merge["conflict_count"].(float64) < 1 {
-		t.Fatalf("want restored=false and conflict_count>0: %v", d)
-	}
-	// The cache was not touched and pack refuses the conflicting array.
-	g := blMustOK(t, ws, "get", "--uuid", a["uuid"].(string))["item"].(map[string]any)
-	if g["title"] != "local title" {
-		t.Fatalf("cache must be unchanged: %v", g)
-	}
-	if _, _, code := blRun(t, ws, "pack"); code != 1 {
-		t.Fatalf("pack with conflicts must exit 1, got %d", code)
-	}
-	if _, _, code := blRun(t, ws, "distill"); code != 1 {
-		t.Fatalf("distill with conflicts must exit 1, got %d", code)
-	}
-
-	// Recovery: reset data to the corpus version and prefer one side.
-	mustWrite(t, dataJSON, string(raw))
-	m, out, code = blRun(t, ws, "merge", "--prefer", "data")
-	if code != 0 || blData(m)["restored"] != true {
-		t.Fatalf("--prefer data: %d\n%s", code, out)
-	}
-	g = blMustOK(t, ws, "get", "--uuid", a["uuid"].(string))["item"].(map[string]any)
-	if g["title"] != "corpus title" {
-		t.Fatalf("prefer data must keep corpus: %v", g)
-	}
-	if _, _, code := blRun(t, ws, "merge", "--prefer", "bogus"); code != 2 {
-		t.Fatalf("invalid --prefer must exit 2, got %d", code)
-	}
-}
-
-func TestKdbBacklogMergeWithoutDumpFails(t *testing.T) {
-	ws := newBacklogWorkspace(t, "features/backlog")
-	m, _, code := blRun(t, ws, "merge")
-	if code != 1 || !strings.Contains(m["error"].(string), "dump not found") {
-		t.Fatalf("merge without dump: %d %v", code, m)
+	if st = blData(blMustOK(t, ws, "status")); st["dirty"] != false {
+		t.Fatalf("status after pack: %v", st)
 	}
 }
 
 func TestKdbBacklogNoPythonNoSqliteCLI(t *testing.T) {
 	ws := newBacklogWorkspace(t, "features/backlog")
-	// An empty PATH removes python, python3 and sqlite3 (and bash) entirely.
-	env := []string{"PATH=", "BL_TODAY=2026-11-18", "SystemRoot=" + os.Getenv("SystemRoot"),
+	// An empty PATH removes python, python3, sqlite3 and git entirely. BL_BRANCH names the
+	// branch, so tt does not need git to resolve it.
+	env := []string{"PATH=", "BL_TODAY=2026-11-18", "BL_BRANCH=" + blBranch, "SystemRoot=" + os.Getenv("SystemRoot"),
 		"TEMP=" + os.TempDir(), "TMP=" + os.TempDir(), "HOME=" + os.TempDir(), "USERPROFILE=" + os.TempDir()}
 	for _, name := range []string{"python", "python3", "sqlite3"} {
 		if _, err := exec.LookPath(name); err == nil {
@@ -587,12 +536,7 @@ func TestKdbBacklogNoPythonNoSqliteCLI(t *testing.T) {
 	a := run("add", "--phase", blPhase, "--branch", blBranch, "--title", "t", "--kind", "確認事項", "--file-name", "t-one")["item"].(map[string]any)
 	run("list", "--match", "t")
 	run("get", "--uuid", a["uuid"].(string))
-	run("distill")
-	run("dump")
-	run("merge")
 	run("pack")
-	run("unpack")
-	run("restore")
 	run("status")
 }
 
@@ -651,45 +595,52 @@ func TestKdbTrackSystematizeBacklogFailsOnInvalidItem(t *testing.T) {
 	if out, err := exec.Command("git", "-C", ws, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, out)
 	}
-	// An item with an empty title cannot be added; craft it through restore.
-	bad := `[{"phase":"p","branch":"b","local_id":"001","title":"","state":"未確認","kind":"確認事項","uuid":"550e8400-e29b-41d4-a716-446655440000"}]`
-	mustWrite(t, filepath.Join(ws, "features", "backlog", "data", "items.json"), bad)
-	blMustOK(t, ws, "restore")
+	// A corpus record that is not valid JSON cannot be imported. The status step of
+	// systematize fails, and the failed import must leave no work store behind.
+	const uuid = "550e8400-e29b-41d4-a716-446655440000"
+	mustWrite(t, filepath.Join(blCorpusDir(ws), filepath.FromSlash(blShardRel(uuid))), "{not json")
 
 	out, stderr, code := runKdbTT(t, blEnv(), "kdb-track", "systematize", "--id", "backlog", "--workspace", ws)
 	if code != 1 {
 		t.Fatalf("want exit 1, got %d\n%s\n%s", code, out, stderr)
 	}
 	m := firstLineJSON(t, stderr)
-	entry := m["entries"].([]any)[0].(map[string]any)
-	if m["ok"] != false || entry["stage"] != "distill" || !strings.Contains(entry["error"].(string), "empty title") {
-		t.Fatalf("distill failure must be reported: %v", m)
+	entries, _ := m["entries"].([]any)
+	if len(entries) != 1 {
+		t.Fatalf("systematize must report one entry on failure: %v\n%s\n%s", m, out, stderr)
+	}
+	entry := entries[0].(map[string]any)
+	if m["ok"] != false || entry["stage"] != "status" || entry["error"] == nil {
+		t.Fatalf("the failed import must be reported at the status stage: %v", m)
+	}
+	if _, err := os.Stat(blStoreDir(ws)); !os.IsNotExist(err) {
+		t.Fatalf("a failed import must leave no work store (stat error: %v)", err)
 	}
 }
 
 func TestKdbPathsScriptsLayout(t *testing.T) {
 	ws := newBacklogWorkspace(t, "scripts/kdb/backlog")
 	it := blAdd(t, ws, "layout item")
-	blMustOK(t, ws, "dump")
-	blMustOK(t, ws, "merge")
 	blMustOK(t, ws, "pack")
 
-	for _, rel := range []string{
-		"scripts/kdb/backlog/data/backlog.sqlite",
-		"scripts/kdb/backlog/data/items.json",
-		"scripts/kdb/backlog/corpus/manifest.json",
-		"scripts/kdb/backlog/corpus/items/" + it["file_name"].(string) + ".json",
-		"tmp/kdb/backlog/items.json",
+	base := filepath.Join(ws, "scripts", "kdb", "backlog")
+	for _, path := range []string{
+		filepath.Join(base, "data", blBranchDir(), "backlog.sqlite"),
+		filepath.Join(base, "corpus", "manifest.json"),
+		filepath.Join(base, "corpus", filepath.FromSlash(blShardRel(it["uuid"].(string)))),
 	} {
-		if _, err := os.Stat(filepath.Join(ws, filepath.FromSlash(rel))); err != nil {
-			t.Errorf("expected %s: %v", rel, err)
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("expected %s: %v", path, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(ws, "scripts", "kdb", "backlog", "corpus", "items", "chunk-0000.json")); err == nil {
-		t.Errorf("chunk-0000.json must not be written any more")
-	}
-	if _, err := os.Stat(filepath.Join(ws, "features", "backlog")); err == nil {
-		t.Errorf("features/backlog must not be created for the scripts layout")
+	for _, path := range []string{
+		filepath.Join(base, "data", "items.json"),
+		filepath.Join(base, "corpus", "items", "chunk-0000.json"),
+		filepath.Join(ws, "features", "backlog"),
+	} {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("%s must not be created for the scripts layout", path)
+		}
 	}
 }
 
@@ -699,22 +650,35 @@ func TestKdbBacklogPathEnvOverrides(t *testing.T) {
 	env := append(blEnv(),
 		"BL_DB_PATH="+filepath.Join(custom, "db", "x.sqlite"),
 		"BL_CORPUS_DIR="+filepath.Join(custom, "corpus"),
-		"BL_DATA_DIR="+filepath.Join(custom, "data"),
-		"BL_TMP_DIR="+filepath.Join(custom, "tmp"))
-	run := func(args ...string) {
+		"BL_DATA_DIR="+filepath.Join(custom, "data"))
+	run := func(args ...string) map[string]any {
 		t.Helper()
 		m, raw, code := blRunEnv(t, env, ws, args...)
 		if code != 0 || m["ok"] != true {
 			t.Fatalf("%v: exit %d\n%s", args, code, raw)
 		}
+		return m
 	}
-	run("add", "--phase", blPhase, "--branch", blBranch, "--title", "t", "--kind", "確認事項", "--file-name", "t-one")
-	run("dump")
-	run("merge")
+	it := run("add", "--phase", blPhase, "--branch", blBranch, "--title", "t", "--kind", "確認事項", "--file-name", "t-one")["item"].(map[string]any)
 	run("pack")
-	for _, rel := range []string{"db/x.sqlite", "corpus/manifest.json", "data/items.json", "tmp/items.json"} {
+	for _, rel := range []string{"db/x.sqlite", "corpus/manifest.json", "corpus/" + blShardRel(it["uuid"].(string))} {
 		if _, err := os.Stat(filepath.Join(custom, filepath.FromSlash(rel))); err != nil {
 			t.Errorf("expected %s: %v", rel, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(ws, "features", "backlog", "corpus")); err == nil {
+		t.Errorf("the default corpus must not be written when BL_CORPUS_DIR is set")
+	}
+}
+
+// TestKdbBacklogRemovedOpsAreUnknown pins that the operations of the former
+// dump/merge/restore flow are gone: they are usage errors (exit 2) now.
+func TestKdbBacklogRemovedOpsAreUnknown(t *testing.T) {
+	ws := newBacklogWorkspace(t, "features/backlog")
+	for _, op := range []string{"distill", "dump", "merge", "unpack", "restore"} {
+		m, raw, code := blRun(t, ws, op)
+		if code != 2 || m["ok"] != false || !strings.Contains(m["error"].(string), "unknown backlog operation") {
+			t.Errorf("%s: want exit 2 with unknown operation, got %d\n%s", op, code, raw)
 		}
 	}
 }
