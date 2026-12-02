@@ -1,0 +1,23 @@
+{
+  "phase": "000-foundation",
+  "branch": "main",
+  "file_name": "b7c00a38-db8d-4b8c-948f-e94f860db404",
+  "slug": "",
+  "title": "manifest 安定識別子フィールド名は uid",
+  "state": "決着",
+  "state_date": "2026-11-22",
+  "kind": "仮の決定",
+  "ask_to": "仕様作成者・レビュア",
+  "due": "実装計画作成時",
+  "origin": "031-Scaffold-Manifest-Update-And-ACS 仕様検討",
+  "decision": "発注者確認: frontmatter 安定識別子のフィールド名は uid とする。",
+  "problem": "スキャフォールド更新時のリネーム追跡のため、各 manifest に不変の UUID を frontmatter へ入れる案がある。フィールド名が未確定。",
+  "current_handling": "フィールド名は uid とする。値は RFC 4122 UUID 文字列。新規・カタログ正本に付与し、既存ローカル編集物は初回更新時に補完または類似度で対応する。",
+  "options": "A: uid。B: content_uid。C: stable_id。いずれも意味は同じだがスキーマとドキュメントの表記が変わる。",
+  "questions": "frontmatter の安定識別子を uid でよいか。",
+  "after_decision": "スキーマ・カタログ・更新ツールのフィールド名を揃える。",
+  "history": "2026-11-22: 仕様作成時に仮決定として記録。\n2026-11-22: 発注者が uid で確定。決着。",
+  "created_at": "2026-11-22",
+  "updated_at": "2026-11-22",
+  "uuid": "b7c00a38-db8d-4b8c-948f-e94f860db404"
+}

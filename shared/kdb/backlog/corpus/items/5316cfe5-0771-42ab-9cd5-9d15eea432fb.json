@@ -1,0 +1,23 @@
+{
+  "phase": "000-foundation",
+  "branch": "main",
+  "file_name": "5316cfe5-0771-42ab-9cd5-9d15eea432fb",
+  "slug": "",
+  "title": "論理キー (phase, branch, local_id) が衝突したときの自動再採番",
+  "state": "取り下げ",
+  "state_date": "2026-12-02",
+  "kind": "仮の決定",
+  "ask_to": "発注者",
+  "due": "実装計画作成時",
+  "origin": "032-Tt-Kdb-Backlog-Per-Record-Files 仕様検討",
+  "decision": "ファイルに local_id を保存せず、restore で振り直す方針（仕様 032 の R9）により不要",
+  "problem": "local_id は各クローンのローカル DB が連番で採番するため、別々のクローンが同じ phase と branch に同時に add すると、同じ local_id で別の項目（uuid が異なる）ができる。ファイルを file_name 単位にしても、DB の主キーとしては衝突する。",
+  "current_handling": "仮に、マージと取り込みの時点で、uuid が異なり論理キーが同じ項目を検出したら、created_at が新しい方（同じなら uuid の辞書順で後の方）の local_id を空き番号に振り直す。振り直した件数は結果 JSON に出す。参照は backlog:<uuid> なので、local_id が変わっても文書側は壊れない。",
+  "options": "A: 自動再採番（仮案）。B: 衝突を競合として報告し、人が --prefer か手動で直す（安全だが手間が増える）。C: 主キーを uuid か file_name に変える（スキーマ変更が大きい）。",
+  "questions": "local_id が自動で振り直されてよいか。local_id を口頭や文書で直接引用している運用があるか。",
+  "after_decision": "仕様 032 の R9、merge の要約項目、実装計画を直す。",
+  "history": "2026-12-02: 仕様作成時に仮決定として記録。",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "uuid": "5316cfe5-0771-42ab-9cd5-9d15eea432fb"
+}

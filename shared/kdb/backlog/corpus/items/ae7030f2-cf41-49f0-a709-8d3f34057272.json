@@ -1,0 +1,23 @@
+{
+  "phase": "000-foundation",
+  "branch": "main",
+  "file_name": "ae7030f2-cf41-49f0-a709-8d3f34057272",
+  "slug": "",
+  "title": "Character n-gram Jaccard の n をフィクスチャ比較で固定",
+  "state": "決着",
+  "state_date": "2026-11-22",
+  "kind": "先送り",
+  "ask_to": "実装担当",
+  "due": "マニフェスト更新の実装計画または実装初期",
+  "origin": "031-Scaffold-Manifest-Update-And-ACS / backlog:2752d038-bdd8-4920-91af-fa6fc32b01e4",
+  "decision": "フィクスチャ比較の結果 n=5 が最大 margin。pkg/scaffold.DefaultNGramN=5 に固定。",
+  "problem": "類似度手法は Character n-gram Jaccard に決まったが、グラム長 n は文書長や定型文の影響で感度が変わるため、仕様時点では決められない。",
+  "current_handling": "実装時に小規模フィクスチャ（軽微編集・リネーム相当・無関係・定型だけ似る）で n=3,4,5 などを比較し、正対応と誤対応のスコアに適度な分散が出る n を選んで定数化する。",
+  "options": "n=3 / n=4 / n=5（比較結果で採用。必要なら前後も試す）",
+  "questions": "どの n が正対応を高く保ちつつ誤対応を下げられるか。",
+  "after_decision": "採用 n をコードと単体テストに固定し、仕様031の実現方針に具体値を追記する。",
+  "history": "2026-11-22: アルゴリズム決着に伴い n 選定を先送り項目として分離。\n2026-11-22: 実装で n=5 を採用し決着。",
+  "created_at": "2026-11-22",
+  "updated_at": "2026-11-22",
+  "uuid": "ae7030f2-cf41-49f0-a709-8d3f34057272"
+}

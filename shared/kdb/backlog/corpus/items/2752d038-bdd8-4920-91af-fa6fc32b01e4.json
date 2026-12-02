@@ -1,0 +1,23 @@
+{
+  "phase": "000-foundation",
+  "branch": "main",
+  "file_name": "2752d038-bdd8-4920-91af-fa6fc32b01e4",
+  "slug": "",
+  "title": "文書類似度アルゴリズムの選定",
+  "state": "決着",
+  "state_date": "2026-11-22",
+  "kind": "先送り",
+  "ask_to": "実装担当",
+  "due": "マニフェスト更新の実装計画時",
+  "origin": "031-Scaffold-Manifest-Update-And-ACS 仕様検討",
+  "decision": "発注者確認: 手法は Character n-gram Jaccard。n は仕様で固定せず、小規模フィクスチャ比較（候補 n=3,4,5 など）で適度な分散（正対応スコアが誤対応より明確に高いこと）を確認してから実装定数として固定する。提示は常に上位3件＋スコア。",
+  "problem": "uid が無い・不一致の文書対応のため、LLM に頼らない類似度マップを doc-relations に出す必要がある。アルゴリズム未選定。",
+  "current_handling": "実装前調査で候補を比較し、単体テスト可能な決定論的手法を1つ選ぶ。候補は token Jaccard、character n-gram Jaccard、TF-IDF cosine、MinHash など。",
+  "options": "調査後に精度・速度・依存のバランスで1つ採用。外部重い NLP 依存は避ける方針。",
+  "questions": "採用アルゴリズムと閾値・上位何件を出すか。",
+  "after_decision": "仕様の実現方針とテスト項目を具体アルゴリズム名で更新する。",
+  "history": "2026-11-22: 仕様では調査タスクとして先送り。\n2026-11-22: 発注者へ候補の得失比較を提示。選定は未了。\n2026-11-22: Character n-gram Jaccard 採用。n はフィクスチャ比較プロセスで決定。決着。",
+  "created_at": "2026-11-22",
+  "updated_at": "2026-11-22",
+  "uuid": "2752d038-bdd8-4920-91af-fa6fc32b01e4"
+}

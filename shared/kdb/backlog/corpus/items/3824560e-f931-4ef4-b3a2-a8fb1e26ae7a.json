@@ -1,0 +1,23 @@
+{
+  "phase": "000-foundation",
+  "branch": "main",
+  "file_name": "3824560e-f931-4ef4-b3a2-a8fb1e26ae7a",
+  "slug": "",
+  "title": "backlog add で file_name を必須にするか（省略時の自動生成の有無）",
+  "state": "未確認",
+  "state_date": "2026-12-02",
+  "kind": "仮の決定",
+  "ask_to": "発注者",
+  "due": "実装計画作成時",
+  "origin": "032-Tt-Kdb-Backlog-Per-Record-Files 仕様検討",
+  "decision": "",
+  "problem": "新しい項目のファイル名を、追加する担当者（エージェント）が内容を見て考えるようにしたい。省略時に主キーや title から自動生成すると、内容を表さない名前が量産され、本仕様の狙いが弱まる。",
+  "current_handling": "仮に、tt kdb backlog add では --file-name を必須とし、省略時の自動生成はしない。主キー由来の名前を使うのは、file_name を持たない既存レコードの移行時と、旧 Markdown の取り込み時だけに限る。",
+  "options": "A: 必須（仮案。毎回命名を考えさせる）。B: 省略時は title から自動生成（手軽だが日本語 title は ASCII 化できず品質が不安定）。C: 省略時は主キー由来（衝突しにくいが内容を表さない）。",
+  "questions": "add で --file-name を必須にしてよいか。既存の自動化が --file-name なしで add を呼んでいる場合は壊れるが許容できるか。",
+  "after_decision": "仕様 032 の R4、AddFlags、tt help kdb backlog add、既存テストの引数を直す。",
+  "history": "2026-12-02: 仕様作成時に仮決定として記録。",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "uuid": "3824560e-f931-4ef4-b3a2-a8fb1e26ae7a"
+}

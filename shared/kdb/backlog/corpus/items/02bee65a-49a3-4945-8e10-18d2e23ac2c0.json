@@ -1,0 +1,23 @@
+{
+  "phase": "000-foundation",
+  "branch": "main",
+  "file_name": "02bee65a-49a3-4945-8e10-18d2e23ac2c0",
+  "slug": "",
+  "title": "ACS 暗黙タグは baseline を維持（dev にはしない）",
+  "state": "決着",
+  "state_date": "2026-11-22",
+  "kind": "仮の決定",
+  "ask_to": "仕様作成者・レビュア",
+  "due": "実装計画作成時",
+  "origin": "031-Scaffold-Manifest-Update-And-ACS 仕様検討",
+  "decision": "発注者確認: 暗黙タグは既存の baseline を維持する。dev タグは新設しない。",
+  "problem": "ACS（タグ選択）の暗黙タグ名について、利用者案は dev、既存実装とカタログは baseline である。名前を変えると後方互換と既存ドキュメントが壊れる。",
+  "current_handling": "既存の Manifest Selection Tags 実装どおり baseline を維持する。ACS は製品上の呼び方とし、CLI の暗黙値は変更しない。",
+  "options": "A: baseline 維持（互換優先）。B: 暗黙を dev に改名（破壊的、移行が必要）。C: baseline と dev を同義エイリアス（複雑化）。",
+  "questions": "暗黙タグを baseline のままにしてよいか。",
+  "after_decision": "仕様 031 の ACS 節と実装・ヘルプ文言を確定する。",
+  "history": "2026-11-22: 仕様作成時に仮決定として記録。\n2026-11-22: 発注者が baseline 維持・dev 不要と確定。決着。",
+  "created_at": "2026-11-22",
+  "updated_at": "2026-11-22",
+  "uuid": "02bee65a-49a3-4945-8e10-18d2e23ac2c0"
+}

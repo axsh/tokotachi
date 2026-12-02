@@ -1,0 +1,23 @@
+{
+  "phase": "000-foundation",
+  "branch": "main",
+  "file_name": "eeb04763-4900-421c-90dd-ef3473fbb243",
+  "slug": "",
+  "title": "backlog の file_name の文字種・長さ・大文字小文字の扱い",
+  "state": "未確認",
+  "state_date": "2026-12-02",
+  "kind": "仮の決定",
+  "ask_to": "発注者",
+  "due": "実装計画作成時",
+  "origin": "032-Tt-Kdb-Backlog-Per-Record-Files 仕様検討",
+  "decision": "",
+  "problem": "レコード単位ファイルのファイル名（file_name）に、内容を表す長めの名前を許したい。一方、Windows と macOS は大文字小文字を区別しないファイルシステムが既定で、パス長の上限もある。日本語を許すかも決まっていない。",
+  "current_handling": "仮に、使える文字を英数字・ドット・アンダースコア・ハイフン（ASCII）に限る。長さは 1 から 128 文字（拡張子 .json を除く）。一意性は大文字小文字を区別せず判定する。日本語のファイル名は許さない。",
+  "options": "A: 仮案どおり（移植性が高い）。B: 日本語も許す（内容は分かりやすいが、OS 差と正規化の問題が増える）。C: 長さの上限を 200 近くまで広げる（Windows のパス長上限に当たりやすい）。",
+  "questions": "file_name は ASCII のみ・最大 128 文字・大文字小文字無視の一意で問題ないか。日本語のファイル名が必要か。",
+  "after_decision": "仕様 032 の R3、実装計画、tt help kdb backlog add の文言、create-backlog-item スキルの命名指針を直す。",
+  "history": "2026-12-02: 仕様作成時に仮決定として記録。",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "uuid": "eeb04763-4900-421c-90dd-ef3473fbb243"
+}

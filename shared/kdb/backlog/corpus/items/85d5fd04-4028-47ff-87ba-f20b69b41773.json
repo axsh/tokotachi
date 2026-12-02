@@ -1,0 +1,23 @@
+{
+  "phase": "000-foundation",
+  "branch": "main",
+  "file_name": "85d5fd04-4028-47ff-87ba-f20b69b41773",
+  "slug": "",
+  "title": "ACS 残作業の範囲確認（既存タグ機能との差分）",
+  "state": "決着",
+  "state_date": "2026-11-22",
+  "kind": "確認事項",
+  "ask_to": "発注者",
+  "due": "仕様レビュー時",
+  "origin": "031-Scaffold-Manifest-Update-And-ACS 仕様検討",
+  "decision": "発注者確認: B案を採択。必須はドキュメント、非baselineサンプル、発見CLI(tt prompt tags相当)。タグ選択エンジンの再実装はしない。",
+  "problem": "利用者が求める ACS（タグで一元管理し compile/deploy）は、既存の Manifest Selection Tags（--tags / TT_TAGS / 暗黙 baseline）でほぼ実現済み。追加で何を ACS として実装するかが未確認。",
+  "current_handling": "仕様では核機能は既存実装を前提とし、残作業候補をドキュメント整備・タグ発見 CLI・非 baseline サンプル・ACS 呼称のヘルプ追記に限定して記載する。",
+  "options": "A: ドキュメントとサンプルのみ。B: tt prompt acs のような発見・適用サブコマンドを追加。C: 既存タグで十分とし ACS 節は参照のみ。",
+  "questions": "既存の --tags で足りるか。ACS として追加実装したい体験はあるか。",
+  "after_decision": "仕様 031 の ACS 必須要件を縮小または拡張する。",
+  "history": "2026-11-22: 現状調査で既存実装を確認したうえで確認事項として記録。\n2026-11-22: 発注者が B案（ドキュメント＋サンプル＋発見CLI）を選択。決着。",
+  "created_at": "2026-11-22",
+  "updated_at": "2026-11-22",
+  "uuid": "85d5fd04-4028-47ff-87ba-f20b69b41773"
+}
