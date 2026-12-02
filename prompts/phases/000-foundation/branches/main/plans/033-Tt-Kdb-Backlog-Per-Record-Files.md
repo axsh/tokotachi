@@ -732,7 +732,7 @@
 9.  [x] **テスト（レッド）: CLI の試験とガード試験**
     *   `tests/tt/tt_kdb_backlog_test.go` を Proposed Changes のとおりに書き換え・追加する。`tests/tt/tt_catalog_code_content_kdb_suite_test.go` に必須・禁止文字列を足す。
     *   `./scripts/process/build.sh --backend-only` が成功したあと、`./scripts/process/integration_test.sh --categories "tt" --specify "TestKdbBacklogHelpDescribesPerRecordCorpus|TestCatalogCodeContentKdbSuite"` を実行し、これら 2 つが想定どおりの理由（ヘルプに `--file-name` が無い、スキルに必須文字列が無い）で失敗することを確認し、レッド記録に書く。ほかの CLI の試験（`add` に `--file-name` を付ける・新形式の corpus など）は、Step 8 の実装で既に通る見込み。通らなければ想定外なので原因を調べる。
-10. [ ] **実装: ヘルプ**
+10. [x] **実装: ヘルプ**
     *   `kdb_backlog_help.go` を Proposed Changes のとおりに直す。
     *   `./scripts/process/build.sh && ./scripts/process/integration_test.sh --categories "tt" --specify "TestKdbBacklogHelp"` で `TestKdbBacklogHelpWithoutDB` と `TestKdbBacklogHelpDescribesPerRecordCorpus` が通ることを確認する。
     *   コミット: `docs(tt): update kdb backlog help for per-record corpus`。
