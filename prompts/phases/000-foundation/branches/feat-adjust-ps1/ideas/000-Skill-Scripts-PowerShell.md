@@ -3,15 +3,16 @@
 ## 背景
 
 `tt scaffold`（特に `project/axsh-go-standard`）が展開する運用スクリプトは Bash（`.sh`）のみである。  
-一方、エージェント向けスキル・ポリシー・プロシージャは、これらのスクリプトを **パス固定で `.sh` として実行する** 前提で書かれている。
+エージェント向けスキル・ポリシー・プロシージャは、これらのスクリプトを **`.sh` として実行する** 前提で書かれており、既定の実行環境は **WSL または Git Bash** である。
 
-その結果、Windows 上のネイティブ環境（PowerShell / Cursor on Windows）では次が起きる。
+この既定はそのまま維持する。一方で、Windows ネイティブ（PowerShell）だけで回したい利用者もいる。  
+その場合に、OS 自動判定で分岐するのではなく、**明示的な指示に基づく Rule** によって PowerShell（`.ps1`）を優先できるようにする。
 
-- スキルが `./scripts/.../*.sh` を実行しようとして失敗する
-- 回避のため WSL または Git Bash を前提にしなければワークフローが回らない
-- スキャフォールド自体が「クロスプラットフォームなプロジェクト土台」なのに、エージェント実行面だけ Unix シェル依存になる
+本変更の主目的は次の二点である。
 
-本変更の主目的は **スクリプト機能の網羅的移植ではなく、スキルが実際に起動する経路を Windows ネイティブで通すこと** である。  
+1. スキルが実際に起動する P0 スクリプトに、契約互換の `.ps1` を用意する
+2. 既定の `.sh` 経路は変えず、opt-in の Rule で PowerShell 優先へ切り替え可能にする
+
 feature 向け（`kotoshiro-go-mcp` 等）や、スキルから参照されないユーティリティは後続とする。
 
 ## 要件
@@ -38,17 +39,19 @@ feature 向け（`kotoshiro-go-mcp` 等）や、スキルから参照されな�
    | `scripts/code/prompt/deploy.(sh\|ps1)` | 同上 |
    | `scripts/code/prompt/update.(sh\|ps1)` | systematize-far-knowledge / record-far-knowledge |
 
-3. **スキル／ポリシー文書の実行指示を OS 非依存にする**
-   - `catalog/originals/axsh/go-standard-project/base/prompts/manifest/code_content/` 内で、上記 P0 を `.sh` 固定で書いている capability / policy / procedure を更新する。
-   - エージェントが Windows では `.ps1`、それ以外では `.sh` を選ぶ規則を明示する。
-   - 推奨の実行表記を統一する（例）:
-     - Unix: `bash scripts/utils/show_current_status.sh`
-     - Windows PowerShell: `pwsh -File scripts/utils/show_current_status.ps1`
-   - 「拡張子なしパスだけ書いてエージェントに推測させる」方式は禁止する（曖昧さで失敗するため）。
+3. **既定の実行経路は `.sh`（WSL / Git Bash）のまま**
+   - 既存スキル・ポリシー・プロシージャ本文の実行例は、原則として現行どおり `.sh` のままとする。
+   - OS を見て自動的に `.ps1` へ切り替える記述は入れない。
+   - エージェントの既定動作は「スキルに書かれた `.sh` を WSL または Git Bash で実行する」こと。
 
-4. **共通の実行規約を 1 か所に定義する**
-   - 例: `coding-rules` または専用 capability に「スクリプト起動の OS 分岐」を定義し、各スキルはそれに従う。
-   - 現行 coding-rules の「`scripts/` 配下にシェルスクリプトとして実装」表現を、Bash/PowerShell 併記前提に更新する。
+4. **明示指示時のみ、Rule で PowerShell を優先できる**
+   - 利用者が明示的に有効化／記述した **Rule**（policy / always-applied rule）がある場合に限り、エージェントは対応する `.ps1` を優先して実行する。
+   - Rule の要件:
+     - 「スキルや手順に `.sh` と書いてあっても、同名の `.ps1` があれば `pwsh -File <path> [args...]` で実行する」旨を明確に書く
+     - 引数はそのまま透過する
+     - 対応 `.ps1` が無い場合の扱い（例: `.sh` にフォールバック、またはエラー）を Rule 内で定義する
+   - Rule が無い／無効な場合は、常に既定の `.sh` 経路に従う。
+   - カタログ側には、この opt-in Rule の **テンプレート（雛形）** を用意する（既定では適用されない／利用者が明示して導入する）。
 
 5. **scaffold 展開で `.ps1` も配布される**
    - `project/axsh-go-standard` の originals に `.ps1` を含め、`tt scaffold` 後にプロジェクト側 `scripts/` へ展開されること。
@@ -56,7 +59,8 @@ feature 向け（`kotoshiro-go-mcp` 等）や、スキルから参照されな�
 
 6. **後方互換**
    - 既存の `.sh` 呼び出しは Unix / WSL / Git Bash で従来どおり動作する。
-   - Bash のみの環境で追加作業（PowerShell 必須化）を発生させない。
+   - PowerShell 優先 Rule を導入しない限り、エージェント挙動は現状と同じである。
+   - Bash のみの環境で PowerShell 必須化を発生させない。
 
 ### 任意要件（本仕様の初回スコープ外）
 
@@ -65,14 +69,15 @@ feature 向け（`kotoshiro-go-mcp` 等）や、スキルから参照されな�
 - `scripts/utils/get_latest.sh`
 - `feature/kotoshiro-go-mcp` 配下の Docker 系スクリプト群
 - Bash 実装の自動生成からの `.ps1` 同期ツール化
+- OS 自動判定による実行シェル切替
 
 ## 実現方針
 
 ### 優先順位の考え方
 
-1. **スキルが shell を叩く経路を直す**（文書 + `.ps1`）
-2. ラッパの依存（`_resolve_tool`）を先に揃える
-3. 重い処理系（`build` / `integration_test`）は契約互換を最優先し、内部実装差は許容する
+1. P0 の `.ps1` を契約互換で追加する
+2. PowerShell 優先の **opt-in Rule 雛形** を用意する（既定スキル本文は `.sh` のまま）
+3. ラッパ依存（`_resolve_tool`）を先に揃え、重い処理系（`build` / `integration_test`）は契約互換を最優先する
 
 ### 配置規約
 
@@ -81,37 +86,48 @@ feature 向け（`kotoshiro-go-mcp` 等）や、スキルから参照されな�
 - PowerShell 版は Windows PowerShell 5.1 互換を最低ラインとし、可能なら `pwsh`（PowerShell 7+）でも動作させる。
 - スクリプト先頭で `$ErrorActionPreference = 'Stop'` 等、fail-fast を Bash の `set -euo pipefail` に相当させる。
 
-### エージェント向け実行規則（案）
+### エージェント向け実行規則
 
-共通規約テキスト（manifest に置く）の要点:
+| 状態 | エージェントの動作 |
+|---|---|
+| PowerShell 優先 Rule なし（既定） | スキル記載どおり `.sh` を WSL / Git Bash で実行 |
+| PowerShell 優先 Rule あり（明示） | 同名 `.ps1` を `pwsh -File` で優先実行。引数は共通 |
 
-1. スキル手順に書かれたスクリプトを実行するとき、ホスト OS を判定する。
-2. Windows（かつ Bash が必須前提でない場合）は対応する `.ps1` を `pwsh -File <path> [args...]` で実行する。
-3. それ以外は既存どおり `.sh` を実行する（必要なら `bash <path>`）。
-4. どちらの実装も同じ引数を受け付ける。スキル本文では引数だけを共通に書き、起動コマンド例は OS 別に併記する。
+- スキル本文に OS 分岐表を散在させない。切替は Rule に集約する。
+- 「拡張子なしパスだけ書いてエージェントに推測させる」方式は禁止する。
+
+### PowerShell 優先 Rule（雛形の要点）
+
+利用者がプロジェクトに導入する Rule の例示内容:
+
+1. スキル・ポリシー・計画書などに `scripts/**/*.sh` の実行が書かれていても、同じ相対パスで拡張子だけ `.ps1` のファイルが存在するなら、そちらを優先する。
+2. 起動は `pwsh -File <ps1-path> [元の引数...]` とする。
+3. 対応 `.ps1` が無い場合は `.sh` にフォールバックする（またはエラーにする。雛形ではフォールバックを推奨し、方針を一文で固定する）。
+4. 本 Rule は利用者の明示導入によってのみ有効。スキャフォールド既定では自動適用しない。
 
 ### 実装対象のレイヤ
 
 | レイヤ | 変更内容 |
 |---|---|
 | originals scripts | P0 の `.ps1` 追加 |
-| originals prompts/manifest | `.sh` 固定記述の OS 分岐化、共通規約追加 |
+| originals prompts/manifest | PowerShell 優先 Rule の雛形（opt-in）を追加。既存スキル本文の `.sh` 既定は維持 |
 | scaffold.yaml | 必要なら説明・マッピング更新（権限は `.sh` のまま可） |
-| 本リポジトリ作業ツリー | カタログと同期する範囲で `scripts/*.ps1` と manifest を追従 |
+| 本リポジトリ作業ツリー | カタログと同期する範囲で `scripts/*.ps1` と Rule 雛形を追従 |
 
 ### 非目標
 
+- Bash / WSL / Git Bash の既定ワークフローを変えること
+- OS 自動判定による `.sh` / `.ps1` 切替
 - Bash を廃止すること
 - 全 `.sh` の完全な 1:1 機械移植を初回で完了すること
-- WSL/Git Bash 利用者のワークフローを変えること
 
 ## 検証シナリオ
 
-1. Windows（ネイティブ PowerShell）でスキャフォールド済みプロジェクトを開き、`create-specification` 相当の手順で `show_current_status` を実行する。`.ps1` が選ばれ、JSON（`phase` / `branch` / `next_idea_id` 等）が取得できる。
-2. 同じ環境で `build` と、カテゴリを絞った `integration_test` を `.ps1` 経由で実行できる（少なくとも `--help` と、軽い成功パス）。
-3. `record-far-knowledge` 相当で `scripts/code/agent/record.ps1 --dry-run ...` が動き、Bash 版と同じ引数体系で拒否/受理される。
-4. Linux（または macOS）では従来の `.sh` 経路だけでもスキル手順が完走する（回帰なし）。
-5. スキル文書を読んだエージェントが、Windows で `.sh` を強制実行しない（文書上に分岐規則がある）。
+1. **既定（Rule なし）**: スキル手順どおり `.sh` を実行する。Windows でも WSL / Git Bash 前提のままであり、エージェントが勝手に `.ps1` へ切り替えない。
+2. **明示 Rule あり**: PowerShell 優先 Rule を有効化したプロジェクトで、`create-specification` 相当の `show_current_status` 実行が `.ps1` 経由になり、JSON（`phase` / `branch` / `next_idea_id` 等）が取得できる。
+3. 同じ Rule 有効下で、`build` とカテゴリを絞った `integration_test` を `.ps1` 経由で実行できる（少なくとも `--help` と軽い成功パス）。
+4. `record-far-knowledge` 相当で `scripts/code/agent/record.ps1 --dry-run ...` が動き、Bash 版と同じ引数体系で拒否/受理される。
+5. Linux / macOS で Rule なしの場合、従来の `.sh` 経路だけでスキル手順が完走する（回帰なし）。
 
 ## テスト項目 (Testing for the Requirements)
 
@@ -119,7 +135,8 @@ feature 向け（`kotoshiro-go-mcp` 等）や、スキルから参照されな�
 |---|---|
 | P0 `.ps1` が originals に存在する | カタログ検証テスト（ファイル存在アサーション） |
 | `.sh` / `.ps1` の CLI 契約互換（help・主要フラグ） | スクリプト契約テスト、または Go テストから両実装を起動して exit code / 用法を比較 |
-| manifest が `.sh` 固定のみになっていない | `tt` / カタログ suite で、スキル実行パス記述に OS 分岐または `.ps1` 言及があることを検証 |
+| 既定スキル本文が OS 自動分岐していない | manifest 検証: P0 参照が既定では `.sh` のままであること |
+| PowerShell 優先 Rule 雛形が存在する | カタログに Rule テンプレートが存在し、opt-in であることが文書上明確 |
 | Unix 回帰 | 既存 `.sh` 経路の統合テスト |
 
 ### ビルド・全体検証
@@ -134,4 +151,4 @@ feature 向け（`kotoshiro-go-mcp` 等）や、スキルから参照されな�
    `scripts/process/integration_test.sh --categories "tt" --specify "ScriptParity|PowerShell|ShowCurrentStatus"`
    （実際のテスト名は実装時に確定し、計画書で具体化する）
 
-> 注: CI ホストに `pwsh` が無い場合でも、**(a) ファイル存在・manifest 記述** は常に検証し、**(b) `.ps1` 実行** は `pwsh` 利用可能時のみ実行する条件付きテストとする。
+> 注: CI ホストに `pwsh` が無い場合でも、**(a) ファイル存在・Rule 雛形・既定が `.sh` のまま** は常に検証し、**(b) `.ps1` 実行** は `pwsh` 利用可能時のみ実行する条件付きテストとする。
