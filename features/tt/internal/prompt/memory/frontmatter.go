@@ -130,7 +130,9 @@ func ParseAllMemoryDocs(rootDir, pattern string) ([]*manifest.MemoryDoc, []manif
 // shouldSkipMemoryPath returns true if the path should be excluded from
 // memory document parsing. Paths under var/ and schemas/ are excluded.
 func shouldSkipMemoryPath(path string) bool {
+	// Normalize both OS separators so Windows-style paths work on any host.
 	normalized := filepath.ToSlash(path)
+	normalized = strings.ReplaceAll(normalized, "\\", "/")
 	return strings.Contains(normalized, "/var/") ||
 		strings.Contains(normalized, "/schemas/")
 }
