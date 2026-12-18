@@ -21,7 +21,7 @@ func requirePwsh(t *testing.T) string {
 	t.Helper()
 	path, err := exec.LookPath("pwsh")
 	if err != nil {
-		t.Fatalf("pwsh is required for PowerShell parity tests on Linux: %v", err)
+		t.Fatalf("pwsh (PowerShell 7+) is required for PowerShell parity tests: %v", err)
 	}
 	return path
 }
@@ -119,6 +119,12 @@ func TestPreferPowershellRuleIsOptIn(t *testing.T) {
 	if !strings.Contains(text, "pwsh -File") {
 		t.Fatalf("policy must mention pwsh -File")
 	}
+	if !strings.Contains(text, "PowerShell 7+") {
+		t.Fatalf("policy must require PowerShell 7+ (pwsh)")
+	}
+	if !strings.Contains(text, "5.1") || !strings.Contains(text, "対象外") {
+		t.Fatalf("policy must state Windows PowerShell 5.1 is out of scope")
+	}
 	if !strings.Contains(text, ".ps1") || !strings.Contains(text, ".sh") {
 		t.Fatalf("policy must describe .ps1 preference over .sh")
 	}
@@ -149,6 +155,31 @@ func TestDefaultProceduresKeepShPaths(t *testing.T) {
 		if strings.Contains(text, f) {
 			t.Fatalf("create-specification must not contain OS auto-branch wording %q", f)
 		}
+	}
+}
+
+func TestResolveToolPs1PrefersExeOnWindows(t *testing.T) {
+	path := filepath.Join(catalogScriptsRoot(), "code", "_resolve_tool.ps1")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read _resolve_tool.ps1: %v", err)
+	}
+	text := string(data)
+	exeIdx := strings.Index(text, `bin/tt.exe`)
+	plainIdx := strings.Index(text, `"bin/tt"`)
+	if exeIdx < 0 || plainIdx < 0 {
+		t.Fatalf("expected both bin/tt.exe and bin/tt candidates in _resolve_tool.ps1")
+	}
+	// Windows branch lists tt.exe before extensionless tt.
+	winMarker := strings.Index(text, "$onWindows")
+	if winMarker < 0 {
+		t.Fatalf("_resolve_tool.ps1 must detect Windows via $onWindows")
+	}
+	winSection := text[winMarker:]
+	exeInWin := strings.Index(winSection, `bin/tt.exe`)
+	plainInWin := strings.Index(winSection, `"bin/tt"`)
+	if exeInWin < 0 || plainInWin < 0 || exeInWin > plainInWin {
+		t.Fatalf("Windows candidate order must prefer bin/tt.exe before bin/tt")
 	}
 }
 

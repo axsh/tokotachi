@@ -84,7 +84,7 @@ feature 向け（`kotoshiro-go-mcp` 等）や、スキルから参照されな�
 
 - 同一論理スクリプトは **同名ベース + 拡張子** で併置する。  
   例: `scripts/process/build.sh` と `scripts/process/build.ps1`
-- PowerShell 版は Windows PowerShell 5.1 互換を最低ラインとし、可能なら `pwsh`（PowerShell 7+）でも動作させる。
+- PowerShell 版は **PowerShell 7+（`pwsh`）必須**とする。Windows PowerShell 5.1（`powershell.exe`）は対象外。
 - スクリプト先頭で `$ErrorActionPreference = 'Stop'` 等、fail-fast を Bash の `set -euo pipefail` に相当させる。
 
 ### エージェント向け実行規則

@@ -19,6 +19,7 @@ source_event_ids:
 ## Opt-in PowerShell preference
 - PowerShell preference is enabled only by deploying the policy `prefer-powershell-scripts` with the selection tag `prefer-powershell` (not part of baseline).
 - When `prefer-powershell` is active, the same-path `.ps1` is preferred via `pwsh -File`.
+- **PowerShell 7+ (`pwsh`) is required**; Windows PowerShell 5.1 (`powershell.exe`) is out of scope.
 - If the matching `.ps1` is missing, falling back to `.sh` is allowed only with an explicit WARN that names the missing path.
 
 ## Contract pairing
