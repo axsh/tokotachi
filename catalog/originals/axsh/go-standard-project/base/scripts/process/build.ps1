@@ -53,20 +53,20 @@ function Build-Go {
     $foundAny = $false
     $featureRoot = Join-Path $ProjectRoot "features"
     if (Test-Path -LiteralPath $featureRoot -PathType Container) {
-        Get-ChildItem -LiteralPath $featureRoot -Directory | ForEach-Object {
-            $featureDir = $_.FullName
+        foreach ($dir in @(Get-ChildItem -LiteralPath $featureRoot -Directory)) {
+            $featureDir = $dir.FullName
             $goMod = Join-Path $featureDir "go.mod"
             if (-not (Test-Path -LiteralPath $goMod)) {
-                Write-Info "Skipping $($_.Name) — no go.mod found."
-                return
+                Write-Info "Skipping $($dir.Name) — no go.mod found."
+                continue
             }
             $foundAny = $true
-            $featureName = $_.Name
+            $featureName = $dir.Name
             Write-Step "Feature: $featureName"
             Set-Location $featureDir
 
             Write-Info "Running Go unit tests for $featureName (excluding tests/ directory)..."
-            $unitPkgs = & go list ./... 2>$null | Where-Object { $_ -notmatch '/tests(/|$)' }
+            $unitPkgs = @(& go list ./... 2>$null | Where-Object { $_ -notmatch '/tests(/|$)' })
             if (-not $unitPkgs) {
                 Write-Warn "No Go unit test packages found for $featureName."
             } else {

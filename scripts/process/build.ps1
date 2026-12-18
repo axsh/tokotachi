@@ -133,9 +133,9 @@ function Build-Originals {
     $foundAny = $false
     $originals = Join-Path $ProjectRoot "catalog/originals"
     if (Test-Path -LiteralPath $originals) {
-        Get-ChildItem -LiteralPath $originals -Recurse -Filter go.mod -File | ForEach-Object {
+        foreach ($gomod in @(Get-ChildItem -LiteralPath $originals -Recurse -Filter go.mod -File)) {
             $foundAny = $true
-            $modDir = $_.Directory.FullName
+            $modDir = $gomod.Directory.FullName
             $relDir = $modDir.Substring($ProjectRoot.Length).TrimStart('\','/')
             Write-Step "Original: $relDir"
             Set-Location $modDir

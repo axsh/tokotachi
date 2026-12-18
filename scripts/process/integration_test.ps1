@@ -102,14 +102,14 @@ function Detect-CategoryLang([string]$TestDir) {
 
 function Discover-Categories {
     $testsDir = Join-Path $ProjectRoot 'tests'
-    if (-not (Test-Path -LiteralPath $testsDir -PathType Container)) { return @() }
+    if (-not (Test-Path -LiteralPath $testsDir -PathType Container)) { return ,@() }
     $out = @()
     Get-ChildItem -LiteralPath $testsDir -Directory | ForEach-Object {
         if (Test-Path -LiteralPath (Join-Path $_.FullName '.opt-in-only')) { return }
         $lang = Detect-CategoryLang $_.FullName
         if ($lang -ne 'none') { $out += $_.Name }
     }
-    return $out
+    return ,@($out)
 }
 
 function Get-TargetCategories {
@@ -120,7 +120,7 @@ function Get-TargetCategories {
         }
         $failedCat = (Get-Content -LiteralPath $LastFailedFile -TotalCount 1).Trim()
         Write-Info "Resuming from failed category: $failedCat"
-        $all = Discover-Categories
+        $all = @(Discover-Categories)
         $found = $false
         $out = @()
         foreach ($cat in $all) {
@@ -131,10 +131,10 @@ function Get-TargetCategories {
             Write-Warn "Previously failed category '$failedCat' not found. Running all."
             return Discover-Categories
         }
-        return $out
+        return ,@($out)
     }
     if (-not [string]::IsNullOrWhiteSpace($Categories)) {
-        return @($Categories.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        return ,@($Categories.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     }
     return Discover-Categories
 }
