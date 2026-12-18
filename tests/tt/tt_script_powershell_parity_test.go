@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -360,9 +361,20 @@ func filterEnv(env []string, dropKeys ...string) []string {
 	return out
 }
 
+// writeArgEchoStub creates a TT_TOOL stand-in that prints its argv (space-joined).
+// Windows cannot execute a shebang-only file, so use .cmd there; elsewhere keep #!/bin/sh.
 func writeArgEchoStub(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
+	if runtime.GOOS == "windows" {
+		path := filepath.Join(dir, "tt-stub.cmd")
+		// %* mirrors sh "$*" (space-joined args) for substring assertions in tests.
+		content := "@echo off\r\necho %*\r\n"
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
 	path := filepath.Join(dir, "tt-stub")
 	content := "#!/bin/sh\nprintf '%s\\n' \"$*\"\n"
 	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
