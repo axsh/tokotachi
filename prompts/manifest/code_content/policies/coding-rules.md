@@ -42,6 +42,8 @@ tags:
    ビルド、テスト、デプロイなどの操作は `scripts/` ディレクトリ配下にシェルスクリプトとして実装すること（例: `scripts/process/build.sh`, `scripts/process/integration_test.sh`）。これらは `--help` を実装し、AIが自律的に実行可能でなければならない。
    > [!IMPORTANT]
    > `npm run build`, `go build`, `go test` などの直接実行は、環境間の差異や成果物の配置不整合を招くため **禁止** します。必ず対応する `scripts/process/` 配下のスクリプトを使用してください。
+   >
+   > スキル向け P0 スクリプトは Bash（`.sh`）が既定である。PowerShell（`.ps1`）版が併置される場合がある。PowerShell を優先したい場合のみ、opt-in policy `prefer-powershell-scripts` を明示有効化する。OS を見て自動切替してはならない。P0 の `*.sh` を更新したら、同名 `*.ps1` も同じコミットで契約を揃えて更新する（`scripts/process` 含む）。
 
 2. **ワークフローによるオーケストレーション**:
    一連の作業手順（例: 修正→テスト→再テスト）は procedure（ワークフロー）として定義し、定型化する。
