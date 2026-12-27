@@ -55,9 +55,23 @@ func (o Ops) migrate() error {
 // openStore migrates the corpus if needed and opens the work store. A work store
 // that is missing or was never imported is filled from the corpus first. It is never
 // created empty: when the corpus cannot be read, the failed import leaves no store.
-func (o Ops) openStore() (*Store, error) {
+func (o Ops) openStore() (store *Store, err error) {
 	if o.P.DBPath == "" {
 		return nil, usageErr("cannot resolve the backlog database path (set BL_DB_PATH or fix the registry entry)")
+	}
+	_, rootErr := os.Stat(o.P.DataRoot)
+	unlock, err := o.lockBranchStore(true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		unlock()
+		if o.P.Hierarchical && os.IsNotExist(rootErr) {
+			_ = os.Remove(o.P.DataRoot)
+		}
+	}()
+	if err := o.prepareBranchStore(); err != nil {
+		return nil, err
 	}
 	if err := o.migrate(); err != nil {
 		return nil, err
@@ -79,14 +93,14 @@ func (o Ops) openStore() (*Store, error) {
 	if err != nil {
 		s.Close()
 		if !existed {
-			removeEmptyStore(o.P.DBPath)
+			o.removeEmptyStore()
 		}
 		return nil, err
 	}
 	if err := s.ImportRecords(recs, o.P.Branch, hash); err != nil {
 		s.Close()
 		if !existed {
-			removeEmptyStore(o.P.DBPath)
+			o.removeEmptyStore()
 		}
 		return nil, bizErr("database error: %v", err)
 	}
@@ -99,6 +113,14 @@ func (o Ops) openStore() (*Store, error) {
 func (o Ops) openExistingStore() (*Store, error) {
 	if o.P.DBPath == "" {
 		return nil, usageErr("cannot resolve the backlog database path (set BL_DB_PATH or fix the registry entry)")
+	}
+	unlock, err := o.lockBranchStore(false)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if err := o.prepareBranchStore(); err != nil {
+		return nil, err
 	}
 	if !fileExists(o.P.DBPath) {
 		return nil, bizErr("work store not found: %s (run tt kdb backlog status first)", o.P.DBPath)
@@ -121,9 +143,21 @@ func (o Ops) openExistingStore() (*Store, error) {
 
 // removeEmptyStore deletes a work store file that a failed import created, and its
 // folder when that is empty. Errors are ignored: the file was never valid anyway.
-func removeEmptyStore(dbPath string) {
+func (o Ops) removeEmptyStore() {
+	dbPath := o.P.DBPath
 	_ = os.Remove(dbPath)
-	_ = os.Remove(filepath.Dir(dbPath))
+	dir := filepath.Dir(dbPath)
+	if err := os.Remove(dir); err != nil {
+		return
+	}
+	if !o.P.Hierarchical {
+		return
+	}
+	for dir = filepath.Dir(dir); dir != o.P.DataRoot && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if err := os.Remove(dir); err != nil {
+			return
+		}
+	}
 }
 
 // selector is a validated item selector: a uuid, a file_name, a table position
@@ -156,7 +190,7 @@ func parseSelector(f Flags, allowFileName bool) (selector, error) {
 		if err := CheckName("phase", f.Get("phase")); err != nil {
 			return sel, err
 		}
-		if err := CheckName("branch", f.Get("branch")); err != nil {
+		if err := CheckBranchName(f.Get("branch")); err != nil {
 			return sel, err
 		}
 		if err := CheckLocalID(f.Get("id")); err != nil {
@@ -252,7 +286,7 @@ func (o Ops) Add(f Flags) (map[string]any, error) {
 	if err := CheckName("phase", f.Get("phase")); err != nil {
 		return nil, err
 	}
-	if err := CheckName("branch", f.Get("branch")); err != nil {
+	if err := CheckBranchName(f.Get("branch")); err != nil {
 		return nil, err
 	}
 	if err := CheckKind(f.Get("kind")); err != nil {

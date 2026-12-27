@@ -8,11 +8,11 @@ import (
 // StatusReport compares the work store with its base (the state at the last import
 // or write-back) and with the corpus.
 type StatusReport struct {
-	Dirty      bool `json:"dirty"`
-	ItemCount  int  `json:"item_count"`
-	Added      int  `json:"added"`
-	Changed    int  `json:"changed"`
-	Deleted    int  `json:"deleted"`
+	Dirty      bool   `json:"dirty"`
+	ItemCount  int    `json:"item_count"`
+	Added      int    `json:"added"`
+	Changed    int    `json:"changed"`
+	Deleted    int    `json:"deleted"`
 	CorpusHash string `json:"corpus_hash"`
 	DBHash     string `json:"db_hash"`
 	// CorpusChangedSinceImport is true when the corpus content differs from the content
@@ -27,6 +27,17 @@ type StatusReport struct {
 // It refuses when the work store is missing or was never imported, so an empty or
 // stale store can never empty the corpus. The base is updated after a successful write.
 func (o Ops) Pack() (map[string]any, error) {
+	if o.P.Hierarchical {
+		unlock, err := o.lockBranchStore(false)
+		if err != nil {
+			return nil, err
+		}
+		err = o.prepareBranchStore()
+		unlock()
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err := o.migrate(); err != nil {
 		return nil, err
 	}
@@ -128,6 +139,9 @@ func (o Ops) StatusReport() (StatusReport, error) {
 // deletes them, because they may hold work that was never written back.
 func (o Ops) legacyWarnings() []string {
 	dataRoot := filepath.Dir(o.P.DataDir)
+	if o.P.DataRoot != "" {
+		dataRoot = o.P.DataRoot
+	}
 	var out []string
 	for _, name := range []string{"items.json", "backlog.sqlite"} {
 		p := filepath.Join(dataRoot, name)

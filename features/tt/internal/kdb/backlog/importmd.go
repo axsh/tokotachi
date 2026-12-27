@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	mdPathRE   = regexp.MustCompile(`(?:^|/)prompts/phases/([^/]+)/branches/([^/]+)/backlogs/(\d+)-([^/]+)\.md$`)
+	mdPathRE   = regexp.MustCompile(`(?:^|/)prompts/phases/([^/]+)/branches/(.+)/backlogs/(\d+)-([^/]+)\.md$`)
 	mdDateRE   = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
 	mdHeaderRE = regexp.MustCompile(`^- ([^:：]+)[:：]\s*(.*)$`)
 	mdNumRE    = regexp.MustCompile(`^\d+\s+`)
@@ -21,14 +21,14 @@ var (
 )
 
 var mdSectionMap = map[string]string{
-	"決定":         "decision",
-	"決まった扱い":     "decision",
-	"何が問題か":      "problem",
-	"今の扱い":       "current_handling",
-	"選択肢と影響":     "options",
-	"確かめるときの質問":  "questions",
-	"決まったらすること":  "after_decision",
-	"経緯":         "history",
+	"決定":        "decision",
+	"決まった扱い":    "decision",
+	"何が問題か":     "problem",
+	"今の扱い":      "current_handling",
+	"選択肢と影響":    "options",
+	"確かめるときの質問": "questions",
+	"決まったらすること": "after_decision",
+	"経緯":        "history",
 }
 
 var mdHeaderMap = map[string]string{
@@ -130,6 +130,12 @@ func ParseMarkdownItem(relPath, text, today string, warnings *[]string) (Item, b
 		return Item{}, false
 	}
 	phase, branch, slug := m[1], m[2], m[4]
+	if strings.Contains(branch, "/") {
+		if err := CheckBranchName(branch); err != nil {
+			*warnings = append(*warnings, fmt.Sprintf("%s: %v", relPath, err))
+			return Item{}, false
+		}
+	}
 	localID := m[3]
 	for len(localID) < 3 {
 		localID = "0" + localID

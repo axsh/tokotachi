@@ -370,6 +370,19 @@ func CheckLocalID(s string) error {
 }
 
 // CheckName validates a phase or branch directory name.
+// CheckBranchName validates a backlog item branch, allowing slash-separated components.
+func CheckBranchName(v string) error {
+	if !strings.Contains(v, "/") {
+		return CheckName("branch", v)
+	}
+	for _, part := range strings.Split(v, "/") {
+		if part == "." || part == ".." || !nameRE.MatchString(part) {
+			return usageErr("invalid branch '%s' (each slash-separated component must contain letters, digits, dot, underscore or hyphen, and cannot be '.' or '..')", v)
+		}
+	}
+	return nil
+}
+
 func CheckName(label, v string) error {
 	if !nameRE.MatchString(v) {
 		return usageErr("invalid %s '%s' (allowed: letters, digits, dot, underscore, hyphen)", label, v)

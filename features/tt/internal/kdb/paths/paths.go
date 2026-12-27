@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/axsh/tokotachi/features/tt/internal/kdb/registry"
+	"github.com/axsh/tokotachi/pkg/branchpath"
 )
 
 // DefaultKdbRoot is the workspace-relative directory that holds registry.yaml
@@ -44,6 +45,12 @@ type Paths struct {
 	// Branch is the original (unconverted) branch name the work store belongs to.
 	Branch string
 	Today  string
+	// DataRoot is the directory containing all default backlog work stores.
+	DataRoot string
+	// LegacyDBPath is the former flat work store of a hierarchical branch.
+	LegacyDBPath string
+	// Hierarchical reports that the default work store follows the branch hierarchy.
+	Hierarchical bool
 }
 
 // ResolveWorkspace returns an absolute workspace root.
@@ -138,7 +145,14 @@ func ForEntry(in ResolveInput, e registry.Entry) (Paths, error) {
 	case in.DataDir != "":
 		p.DataDir = absFrom(ws, in.DataDir)
 	case e.ID == BuiltinID && p.CorpusDir != "":
-		p.DataDir = filepath.Join(filepath.Dir(p.CorpusDir), "data", BranchID(p.Branch))
+		p.DataRoot = filepath.Join(filepath.Dir(p.CorpusDir), "data")
+		if strings.Contains(p.Branch, "/") && in.DBPath == "" {
+			p.DataDir = filepath.Join(p.DataRoot, filepath.FromSlash(p.Branch))
+			p.LegacyDBPath = filepath.Join(p.DataRoot, BranchID(p.Branch), "backlog.sqlite")
+			p.Hierarchical = true
+		} else {
+			p.DataDir = filepath.Join(p.DataRoot, BranchID(p.Branch))
+		}
 	case p.CorpusDir != "":
 		p.DataDir = filepath.Join(filepath.Dir(p.CorpusDir), "data")
 	case p.ModuleDir != "":
@@ -162,6 +176,9 @@ func ForEntry(in ResolveInput, e registry.Entry) (Paths, error) {
 // A failure is fatal only when the work-store folder must be derived from the branch.
 func (p *Paths) resolveBranch(in ResolveInput, ws string) error {
 	if in.Branch != "" {
+		if err := branchpath.Validate(in.Branch); err != nil {
+			return err
+		}
 		p.Branch = in.Branch
 		return nil
 	}
@@ -171,6 +188,9 @@ func (p *Paths) resolveBranch(in ResolveInput, ws string) error {
 			return nil
 		}
 		return fmt.Errorf("the backlog work store is per git branch, but the branch cannot be resolved (set BL_BRANCH or run inside a git work tree): %w", err)
+	}
+	if err := branchpath.Validate(name); err != nil {
+		return err
 	}
 	p.Branch = name
 	return nil
