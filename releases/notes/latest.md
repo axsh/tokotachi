@@ -2,21 +2,27 @@
 
 ## What's New
 
-- The backlog corpus (`kdb/backlog`) is stored as one file per record at `corpus/items/<aa>/<bb>/<uuid>.json`, where `aa` and `bb` are the first four hex digits of the record's `uuid`. The corpus manifest is a fixed `format_version: 3` manifest.
-- Each git branch has its own backlog work store at `shared/kdb/backlog/data/<branch-id>/backlog.sqlite`. A missing work store is imported from the corpus. A work store is never created empty, and a failed import leaves no store file behind.
-- `tt kdb backlog status` imports the corpus when needed and reports added, changed, and deleted records. `tt kdb backlog pack` writes back only the records that changed since the import.
-- `pack` deletes a record from the corpus only when the record was in the corpus at the last import and is missing from the work store. Records that other branches added are kept.
-- A corpus that is damaged, or whose record files were edited by hand in a way that does not match their `uuid` file name, is rejected with an error that names the file.
-- The builtin backlog no longer has the `distill`, `dump`, `merge`, `unpack`, and `restore` operations. Its systematize pipeline runs `status` and `pack`.
+- Branch names containing slashes, such as `feature/team/foo`, are treated as directory hierarchies across worktrees, state files, backlog data, memory skills, and documentation.
+- `tt list` reads state files in nested branch directories. Deleting a worktree detects nested child worktrees recursively and removes empty intermediate directories afterward.
+- Backlog items accept branch names containing slashes, and `tt kdb backlog import-md` reads legacy Markdown files stored under hierarchical branch directories.
+- The backlog work store for a branch containing slashes is `shared/kdb/backlog/data/<branch>/backlog.sqlite`. Branches without slashes keep their existing location.
+- Memory skills for a branch containing slashes are stored in `prompts/memory/branches/<branch>/BR-<merge-base>/skills/`. Existing legacy memory packages continue to be deployed.
+- Investigation reports are saved in `prompts/phases/[Phase]/branches/[Branch]/investigations/`, and `scripts/utils/show_current_status.sh` reports `next_investigations_id` even when that directory does not exist yet.
+- The catalog ignores `_runs/` directories at any branch depth.
+
+## Fixes
+
+- Creating a worktree no longer deletes a non-empty directory that belongs to other branches or contains other files. Invalid branch names and paths through symbolic links or junctions are rejected.
+- A parent worktree is kept if a child worktree cannot be deleted.
+- Dry-run operations no longer delete worktree directories or state files.
 
 ## Compatibility
 
-- **Older tt versions cannot use the new corpus:** v0.10.0 rejects a `format_version: 3` manifest with `unsupported corpus format_version 3`. v0.9.4 and earlier cannot read the per-record layout either. Update every `tt` installation that works on a repository's backlog corpus to v0.10.1 before running any backlog command on it.
-- **Old corpora are migrated automatically:** the first `tt kdb backlog status` or `tt kdb backlog pack` with v0.10.1 converts a `format_version: 1` (chunked) or `format_version: 2` (flat) corpus to the `format_version: 3` layout. Repeated runs write nothing further.
-- **Legacy work files are not used:** `shared/kdb/backlog/data/items.json` and `shared/kdb/backlog/data/backlog.sqlite` are not read or deleted by v0.10.1. `status` reports them as warnings. Check whether they hold changes that were never written back before you delete them.
-- **The work store is not refreshed automatically:** after a `git pull` changes the corpus, the work store of a branch is not updated by itself. `tt kdb backlog status` reports this as `corpus_changed_since_import`.
+- **Backlog migration is automatic:** the first time this version opens the work store of a branch containing slashes, it migrates the former flat work store, including changes that have not been packed. If both the old and new stores exist, or the old store is corrupt or belongs to another branch, the operation stops with an error.
+- **Older tt versions do not read the new backlog location:** update every `tt` installation that works with branches containing slashes.
+- **Memory migration is optional:** run `scripts/utils/migration/migrate_memory_branch_packages.sh` to preview moving legacy memory packages, then run it with `--apply` to move them.
 
 ## Upgrade
 
-1. Install v0.10.1 (the Windows installer, Homebrew, or the archives in this release).
-2. In each repository that has a backlog corpus, run `tt kdb backlog status` once. This migrates the corpus to the `format_version: 3` layout. Then commit the result.
+1. Install v0.11.0 (the Windows installer, Homebrew, or the archives in this release).
+2. Run `tt kdb backlog status` on each branch whose name contains slashes to migrate its backlog work store.
