@@ -134,7 +134,10 @@ EOF
      - `status: current`
      - `body: inline`
 4. **配置先**:
-   - `prompts/memory/branches/<branch-package-id>/skills/<id>/SKILL.md` に配置
+   - 配置先は、イベントの `branch_package.branch`（元のブランチ名）と `branch_package.merge_base` から求める。過去のイベントに旧形式の ID が残っていても、その ID を使わない。`<merge-base>` は `merge_base` の先頭 8 文字である。
+   - スラッシュを含むブランチ名: `prompts/memory/branches/<branch>/BR-<merge-base>/skills/<id>/SKILL.md` に配置する。ブランチ名のスラッシュは置換しない。
+   - スラッシュを含まないブランチ名: `prompts/memory/branches/BR-<slug>-<merge-base>/skills/<id>/SKILL.md` に配置する。`<slug>` は、ブランチ名の英数字、`.`、`_`、`-` 以外の連続する文字を `-` に置き換え、前後の `-` を除いたものである。64 バイトを超える場合は、記録時に生成された ID の `<slug>` を使う。
+   - 旧形式の `prompts/memory/branches/BR-<slug>-<merge-base>/` に保存されたスラッシュ付きブランチのパッケージも、引き続き配布される。旧パッケージを新しい配置へ移す場合は、`scripts/utils/migration/migrate_memory_branch_packages.sh` で移動予定を確認し、`--apply` を付けて実行する。移行していない旧パッケージに関連する知識を追加するときは、先にそのパッケージを移行して、知識が二つの場所に分かれないようにする。
    - 重要: `<id>/SKILL.md` のサブディレクトリ構造にすること (フラットファイル不可)
    - `ScanBranchSkills()` がこの構造を期待する
 
@@ -167,7 +170,7 @@ Explanation of the pattern...
 配置例:
 
 ```
-prompts/memory/branches/BR-xxx/skills/
+prompts/memory/branches/feature/team/foo/BR-12345678/skills/
   __far-knowledge-agent-record-branch-package/
     SKILL.md
   __far-knowledge-prompt-memory-architecture/
@@ -197,5 +200,5 @@ Far-knowledge systematization: completed.
 ## 制約
 
 - 本番コードの変更は行わない
-- `prompts/memory/knowledge/` と `prompts/memory/branches/*/skills/` のみを変更対象とする
+- `prompts/memory/knowledge/` と `prompts/memory/branches/**/skills/` のみを変更対象とする
 - 既存のユーザー管理スキル (`prompts/manifest/code_content/capabilities/`) は変更しない

@@ -105,7 +105,7 @@ UUID の列をいつ足すかは、各知識DBの仕様やバックログで決�
 内蔵の backlog は、共有の正本と作業層を分けて持つ。
 
 - **共有層（Git で共有）**: `shared/kdb/backlog/corpus/`。`manifest.json`（内容は固定で、`format_version` は 3）と、項目ごとに 1 ファイルの `items/<aa>/<bb>/<uuid>.json` からなる。`aa` と `bb` は uuid の先頭 4 桁である。ファイルに `local_id` は含めない。
-- **作業層（gitignore）**: `shared/kdb/backlog/data/<branch-id>/backlog.sqlite`。ブランチごとに別の DB なので、ブランチどうしで混ざらない。
+- **作業層（gitignore）**: スラッシュを含まないブランチ名では `shared/kdb/backlog/data/<branch-id>/backlog.sqlite`。ブランチごとに別の DB なので、ブランチどうしで混ざらない。スラッシュを含むブランチ名の作業層は `shared/kdb/backlog/data/<branch>/backlog.sqlite` である（例: `feature/team/foo` は `shared/kdb/backlog/data/feature/team/foo/backlog.sqlite`）。旧形式の `data/<branch-id>/backlog.sqlite` は、次にそのブランチの作業層を開いたときに自動で移行する。
 - **ブランチ ID**: git のブランチ名のうち、英数字と `.`、`_`、`-` 以外の文字を `-` に置き換える。先頭が `.` なら、それも `-` に置き換える。そのうえで 64 バイトで切り、`-` と SHA-256 の先頭 8 桁を付ける。detached HEAD は `detached-<短いコミット ID>` になる。テストでは `BL_BRANCH` で作業層のブランチを指定できる。
 
 **取り込みと書き戻し**:
@@ -138,7 +138,7 @@ UUID の列をいつ足すかは、各知識DBの仕様やバックログで決�
 
 ## アーキテクチャ
 
-共有の正本は、リポジトリ上の `{kdb-root}/<kdb-id>/corpus/`（既定 `shared/kdb/`）である。作業中の展開は `{kdb-root}/<kdb-id>/data/`（gitignore）である。委譲 KDB の展開は JSON で、内蔵の backlog の作業層は `data/<branch-id>/backlog.sqlite`（ブランチごと）である。知識を置くデータベースは作業用のキャッシュである。チャットの記憶や、遠方知識のメモを正本にしない。
+共有の正本は、リポジトリ上の `{kdb-root}/<kdb-id>/corpus/`（既定 `shared/kdb/`）である。作業中の展開は `{kdb-root}/<kdb-id>/data/`（gitignore）である。委譲 KDB の展開は JSON で、内蔵の backlog の作業層は、スラッシュを含まないブランチ名では `data/<branch-id>/backlog.sqlite`、スラッシュを含むブランチ名では `data/<branch>/backlog.sqlite`（ブランチごと）である。知識を置くデータベースは作業用のキャッシュである。チャットの記憶や、遠方知識のメモを正本にしない。
 
 現状ダンプは `tmp/kdb/<kdb-id>/` へ出し、既存の `data/` と**単純マージ**する。重複の畳み込みは共通マージでは行わず、各知識 CLI の蒸留（distill）に任せる。PR 前の退避は distill → dump(tmp) → 単純マージ → pack(data→corpus) である。これは委譲 KDB の手順であり、内蔵の backlog は dump と merge を持たない（下節の取り込みと書き戻しを参照）。
 

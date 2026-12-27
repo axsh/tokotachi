@@ -97,7 +97,7 @@ tt kdb backlog add \
 
 5.  `--file-name` がユニーク制約に当たって失敗したら（終了コード 1）、失敗 JSON の `conflict`（既存の `file_name`・`uuid`・`title`）と `requested_file_name` を読み、同じ事項なら新規は作らず `update` で直す。別の事項なら、違いが分かる名前に直して再実行する。規則違反（終了コード 2）のときは、文字種と長さを直す。
 6.  成功 JSON の `item.uuid`（または `uuid`）を取り、文書では `backlog:<uuid>` と書く。
-7.  `prompts/phases/.../backlogs/` に新しい `.md` が増えていないことを確かめる。corpus には、項目ごとに `items/<file_name>.json` ができる（`pack` の結果の `file_count` と `written` で確かめられる）。
+7.  `prompts/phases/.../backlogs/` に新しい `.md` が増えていないことを確かめる。スラッシュを含むブランチ名の作業層は `shared/kdb/backlog/data/<branch>/backlog.sqlite` である。項目のブランチにも、スラッシュを含むブランチ名を指定できる。corpus には、項目ごとに `items/<file_name>.json` ができる（`pack` の結果の `file_count` と `written` で確かめられる）。
 
 ## 5. 答えが出たとき
 

@@ -15,6 +15,7 @@ placement:
   post_actions:
     gitignore_entries:
       - "prompts/phases/*/branches/*/_runs/"
+      - "prompts/phases/*/branches/**/_runs/"
     file_permissions:
       - pattern: "scripts/**/*.sh"
         executable: true

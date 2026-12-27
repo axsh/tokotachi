@@ -56,6 +56,7 @@ disable-model-invocation: false
     * `[Branch]` には、現在のブランチ名をそのまま使う。スラッシュを含むブランチ名（例: `feature/team/foo`）も置換せず、深いディレクトリ階層として扱う。
     * 例: `prompts/phases/000-foundation/branches/main/investigations/000-Branch-Slash-Support.md`
     * ディレクトリが存在しない場合は、`mkdir -p "prompts/phases/[Phase]/branches/[Branch]/investigations"` で親ディレクトリを含めて作成する。
+    * シェルコマンドに渡すパスは引用符で囲む。
     * `[NextID]` は3桁のゼロ埋め連番とする。最初のレポートは `000` とし、以降は既存レポートの最大番号に1を加える（例: `000`, `001`）。
     * `[名前]` は、調査内容を表す簡潔な英語名とする（例: `AgentVm-Launch-Latency`）。
 

@@ -61,6 +61,9 @@ disable-model-invocation: false
 
 1.  **ディレクトリの確定**:
     *   基本パス: `prompts/phases/[Phase]/branches/[Branch]/_runs/procedures/`
+    *   `[Branch]` には、現在の Git ブランチ名をそのまま使う。スラッシュを含むブランチ名（例: `feature/team/foo`）も置換せず、深いディレクトリ階層として扱う。
+    *   ディレクトリが存在しない場合は、`mkdir -p "prompts/phases/[Phase]/branches/[Branch]/_runs/procedures"` で親ディレクトリを含めて作成する。
+    *   シェルコマンドに渡すパスは引用符で囲む。
     *   例: `prompts/phases/000-foundation/branches/design-thr-first/_runs/procedures/`
     *   存在しない場合は作成し、`scripts/utils/show_current_status.sh` を再実行して `next_procedures_id` を確定する。
 2.  **ファイル名の決定**:

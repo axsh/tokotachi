@@ -30,6 +30,9 @@ tags:
 ## 2. 出力先の決定
 
 *   **出力ディレクトリ**: `prompts/phases/[Phase]/branches/[Branch]/plans/`
+*   `[Branch]` には、現在の Git ブランチ名をそのまま使う。スラッシュを含むブランチ名（例: `feature/team/foo`）も置換せず、深いディレクトリ階層として扱う。
+*   ディレクトリが存在しない場合は、`mkdir -p "prompts/phases/[Phase]/branches/[Branch]/plans"` で親ディレクトリを含めて作成する。
+*   シェルコマンドに渡すパスは引用符で囲む。
 *   **ファイル名**: `[NextID]-[名前]-TestPlan.md` (`-TestPlan` で通常の実装計画書と区別)
 
 ## 3. 仕様書の分析

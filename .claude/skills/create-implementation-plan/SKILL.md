@@ -25,6 +25,9 @@ disable-model-invocation: false
 
 1.  **出力ディレクトリの特定**:
     *   **Phase-Aware Path**: 基本的に `prompts/phases/[Phase]/branches/[Branch]/plans/` を出力先とします。
+    *   `[Branch]` には、現在の Git ブランチ名をそのまま使う。スラッシュを含むブランチ名（例: `feature/team/foo`）も置換せず、深いディレクトリ階層として扱う。
+    *   ディレクトリが存在しない場合は、`mkdir -p "prompts/phases/[Phase]/branches/[Branch]/plans"` で親ディレクトリを含めて作成する。
+    *   シェルコマンドに渡すパスは引用符で囲む。
     *   このディレクトリが存在しない場合は作成します。
 2.  **ファイル名の決定**:
     *   形式: `[NextID]-[名前].md`

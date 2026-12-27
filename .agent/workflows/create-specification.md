@@ -20,6 +20,9 @@ disable-model-invocation: false
 
 1.  **ディレクトリの確定**:
     *   基本パス: `prompts/phases/[Phase]/branches/[Branch]/ideas/`
+    *   `[Branch]` には、現在の Git ブランチ名をそのまま使う。スラッシュを含むブランチ名（例: `feature/team/foo`）も置換せず、深いディレクトリ階層として扱う。
+    *   ディレクトリが存在しない場合は、`mkdir -p "prompts/phases/[Phase]/branches/[Branch]/ideas"` で親ディレクトリを含めて作成する。
+    *   シェルコマンドに渡すパスは引用符で囲む。
     *   例: `prompts/phases/001-webservices/branches/main/ideas/`
     *   このディレクトリが存在しない場合は作成します。
 2.  **ファイル名の決定**:
@@ -98,7 +101,7 @@ disable-model-invocation: false
     *   コミットメッセージ例: `docs: add specification XXX-Name`
     *   修正が複数回あった場合は、最終版をまとめてコミットしても構いません。
     ```bash
-    git add prompts/phases/[Phase]/branches/[Branch]/ideas/[ファイル名]
+    git add "prompts/phases/[Phase]/branches/[Branch]/ideas/[ファイル名]"
     git commit -m 'docs: add specification XXX-Name'
     ```
 3.  **ファイルパスの提示**:

@@ -114,6 +114,8 @@ example（designdb）へいつ列を足すかは、その知識DBの仕様／バ
 
 共有の正本は、リポジトリ上の `{kdb-root}/<kdb-id>/corpus/`（既定 `shared/kdb/`）である。作業中の展開は `{kdb-root}/<kdb-id>/data/`（gitignore、JSON）である。知識を置くデータベースは作業用のキャッシュである。チャットの記憶や、遠方知識のメモを正本にしない。
 
+内蔵の backlog の作業層は、スラッシュを含まないブランチ名では `shared/kdb/backlog/data/<branch-id>/backlog.sqlite` である。スラッシュを含むブランチ名の作業層は `shared/kdb/backlog/data/<branch>/backlog.sqlite` である（例: `feature/team/foo` は `shared/kdb/backlog/data/feature/team/foo/backlog.sqlite`）。旧形式の `data/<branch-id>/backlog.sqlite` は、次にそのブランチの作業層を開いたときに自動で移行する。
+
 現状ダンプは `tmp/kdb/<kdb-id>/` へ出し、既存の `data/` と**単純マージ**する。重複の畳み込みは共通マージでは行わず、各知識 CLI の蒸留（distill）に任せる。PR 前の退避は distill → dump(tmp) → 単純マージ → pack(data→corpus) である。
 
 ゲートは目的別の CLI にする。探す、足す、直す、消す、関係を結ぶ、蒸留する、退避する、再構築する、といった目的ごとに入口を分ける。エージェントに生の SQL や、データベースの接続文字列を渡して操作させない。
