@@ -2,7 +2,7 @@
 
 "The Immutable Foundation for AI Orchestration."
 
-A monorepo for **AI-assisted development workflow automation**, built around a modular feature architecture with template-based scaffolding, containerized development environments, and agent-driven workflows.
+A monorepo for **AI-assisted development workflow automation**, built around a modular feature architecture with template-based scaffolding, Git worktrees, containerized development environments, and agent-driven workflows.
 
 ## Origin
 
@@ -12,16 +12,17 @@ Just as the deity established the ground for all existence, Tokotachi eliminates
 
 ## Overview
 
-**Tokotachi** provides a structured foundation for managing multiple development features in a single repository. Each feature is an isolated, self-contained component with its own source code, tests, dependencies, and containerized development environment.
+**Tokotachi** provides a structured foundation for managing multiple development features in a single repository. Each feature is a component with its own source code, tests, dependencies, and, where needed, a containerized development environment. Git worktrees allow multiple branches to be developed in parallel.
 
 The project is designed to work seamlessly with AI coding agents, enabling a specification → implementation plan → execution pipeline where both humans and AI collaborate through well-defined workflows.
 
 ### Key Highlights
 
-- **Feature-based monorepo** — isolated modules under `features/`, each independently buildable and testable
-- **`tt` CLI** — a development environment orchestrator written in Go
-- **Template catalog** — version-pinned feature templates for reproducible scaffolding
-- **Agent workflows** — structured AI-assisted specification, planning, and implementation processes
+- **Feature-based monorepo** — modules under `features/`, each with its own source code and dependencies
+- **`tt` CLI** — a Go tool for managing worktrees, development containers, editors, agent prompts, and knowledge databases
+- **Template catalog** — templates for scaffolding projects and features, and for importing upstream prompt updates
+- **Agent workflows** — structured AI-assisted specification, planning, and implementation processes, distributed to Cursor, Antigravity, Codex, and Claude Code
+- **Knowledge management** — a built-in backlog, additional knowledge databases, and long-term agent memory
 - **Multi-platform support** — Linux, macOS, and Windows with multiple editor/container combinations
 
 ## Repository Structure
@@ -30,34 +31,50 @@ The project is designed to work seamlessly with AI coding agents, enabling a spe
 
 ```
 tokotachi/
-├── features/              # All feature implementations
-│   ├── tt/                # Development environment orchestrator (Go)
-│   └── integration-test/  # Integration test suite (Python)
-├── shared/                # Shared resources (libs, schemas, testdata)
-├── tests/                 # Project-level test suites
-│   └── tt/                # tt integration tests (Go)
-├── scripts/               # Build and test automation
+├── features/              # Feature implementations
+│   ├── tt/                # tt CLI (Go)
+│   ├── templatizer/       # Builds the distributable template catalog
+│   ├── release-note/      # Release note generator
+│   └── integration-test/  # Environment for Python integration tests
+├── pkg/                   # Shared Go packages (worktrees, state, scaffold, editor, ...)
+├── internal/              # Internal Go packages (command execution, forges, logging, ...)
+├── catalog/               # Template catalog
+│   ├── originals/         # Source of each template
+│   └── scaffolds/         # Generated template packages and metadata
+├── shared/                # Shared resources
+│   ├── kdb/               # Shared knowledge database corpus
+│   └── libs/              # Shared libraries
+├── tests/                 # Project-level integration tests
+│   ├── tt/                # tt integration tests (Go)
+│   ├── release-note/      # Release note generator tests
+│   └── live-gitlab/       # Tests against a GitLab instance
+├── scripts/               # Build, test, and automation scripts
+│   ├── code/              # Wrappers for agent memory and prompt commands
 │   ├── dist/              # Distribution pipeline (tool/content release)
 │   ├── dev/               # Developer environment setup utilities
 │   ├── process/           # build.sh, integration_test.sh
-│   └── utils/             # Utility scripts
+│   └── utils/             # Utility and migration scripts
 ├── prompts/               # AI workflow specifications and rules
-│   ├── phases/            # Feature specs and implementation plans
-│   └── rules/             # Coding, testing, and planning rules
-├── .agent/                # AI agent configuration
-│   ├── workflows/         # Workflow definitions
-│   └── rules/             # Agent-specific rules
+│   ├── phases/            # Specifications, plans, and investigations per phase and branch
+│   ├── manifest/          # Canonical agent rules, skills, and workflows
+│   └── memory/            # Long-term agent knowledge
+├── .cursor/ .agent/ .codex/ .claude/   # Generated agent configuration
+├── tools/                 # Tool manifests and Homebrew/Scoop definitions
+├── releases/notes/        # Release notes
 ├── bin/                   # Build output (gitignored)
-└── work/                  # Git worktrees (gitignored)
+├── dist/                  # Distribution archives (gitignored)
+└── work/                  # Git worktrees (mostly gitignored)
 ```
 
 ## Features
 
 ### tt — Development Environment Orchestrator
 
-The core feature of this repository. `tt` is a CLI tool that manages feature-level development environments across different **OS × Editor × Container** combinations.
+The core feature of this repository. `tt` manages Git worktrees and feature-level development environments across different **OS × Editor × Container** combinations, and distributes configuration and knowledge to AI coding agents.
 
 #### Quick Start
+
+Run these commands in a Git repository that uses Tokotachi:
 
 ```bash
 # 1. Generate a new feature from a template
@@ -65,15 +82,31 @@ tt scaffold feature axsh-go-standard
 # ... (answer prompts) ...
 
 # 2. Start working — creates worktree, starts container, opens editor
-tt open bug-fix-branch myprog
+tt open feature/bug-fix tt
 
-# 3. Done — stops containers and deletes worktree
-tt close bug-fix-branch myprog
+# 3. Done — stops containers and deletes the worktree and branch
+tt close feature/bug-fix
 ```
 
-**`tt open`** is a syntax sugar that runs `create → up → editor` in sequence. If the container is already running, the `up` step is automatically skipped.
+Replace `tt` in the second command with the name of the feature under `features/`. Omitting the feature creates the worktree and opens the editor without starting a container.
 
-**`tt close`** is a syntax sugar that runs `down → delete` in sequence with a safety confirmation prompt for uncommitted changes.
+**`tt open`** runs `create → up → editor` in sequence. If the container is already running, the `up` step is automatically skipped.
+
+**`tt close`** runs `down → delete` in sequence, with a confirmation prompt for uncommitted changes. Specifying a feature stops that feature's container; the worktree is deleted when no other features remain.
+
+#### Hierarchical Branch Names
+
+Branch names containing slashes are used as directory hierarchies. For example, `feature/team/foo` uses:
+
+| Data | Location |
+|---|---|
+| Worktree | `work/feature/team/foo/` |
+| Worktree state | `work/feature/team/foo.state.yaml` |
+| Specifications and plans | `prompts/phases/<phase>/branches/feature/team/foo/` |
+| Backlog work store | `shared/kdb/backlog/data/feature/team/foo/backlog.sqlite` |
+| Memory skills | `prompts/memory/branches/feature/team/foo/BR-<merge-base>/skills/` |
+
+The previous flat backlog work store is migrated automatically when the branch's backlog is next opened. To migrate existing memory packages, run `./scripts/utils/migration/migrate_memory_branch_packages.sh` to preview the changes, then run it with `--apply`.
 
 #### Editor Selection
 
@@ -81,9 +114,10 @@ The editor is resolved in the following priority order:
 
 1. `--editor` flag (e.g. `tt open mybranch tt --editor code`)
 2. `TT_EDITOR` environment variable
-3. Default configured value in settings (falls back to **cursor** if unset)
+3. Feature-level or global configuration
+4. Default value: **cursor**
 
-You can dynamically customize editor commands and arguments via the [editor.yaml](file:///c:/Users/yamya/myprog/tokotachi/work/fix-antigravity-ide/pkg/editor/config.go#L118) configuration file, supporting custom environments such as `code` (VSCode), `cursor`, `ag` (Antigravity IDE), and `claude` (Claude Code).
+You can customize editor commands and arguments in `~/.kotoshiro/tokotachi/editor.yaml`, under the `user.editors` section. Built-in editors are `code` (VSCode), `cursor`, `ag` (Antigravity IDE), and `claude` (Claude Code). See [pkg/editor/config.go](pkg/editor/config.go) for the configuration format.
 
 #### Primitive Commands
 
@@ -100,6 +134,7 @@ tt delete <branch> --depth 5 --yes           # Recursive nested worktree deletio
 tt up <branch> <feature>                     # Start the development container
 tt up <branch> <feature> --ssh               # Start with SSH mode
 tt up <branch> <feature> --rebuild           # Rebuild the container image
+tt up <branch> <feature> --no-build          # Skip building the container image
 tt down <branch> <feature>                   # Stop and remove the container
 
 # Editor management
@@ -136,15 +171,46 @@ tt list                                      # List all worktree branches
 tt list [branch]                             # List features for a specific branch
 tt list --json --path --update --full        # Output options
 tt list --forge gitlab --update              # Force GitLab host for code-status update
+tt merge <branch>                            # Merge a branch into its base branch locally
 tt pr <branch> [feature]                     # Create a Pull/Merge Request (gh or glab)
 tt pr --forge gitlab <branch> [feature]      # Force GitLab MR path (--forge > TT_FORGE > origin URL)
 tt doctor                                    # Check repository health and config
 tt doctor --forge gitlab                     # Force GitLab tool checks (glab)
 tt doctor --fix --json                       # Auto-fix with JSON output
+tt version                                   # Print the tt version
+tt help <command>                            # Show help for a command
+
+# Scaffolding
 tt scaffold [category] [name]                # Generate project structure from templates
 tt scaffold --list                           # List available templates
 tt scaffold --rollback                       # Rollback last scaffold operation
+tt scaffold project axsh-go-standard --update # Prepare an update of prompts/manifest for merging
 ```
+
+#### Agent Prompts and Knowledge
+
+```bash
+# Preview and deploy prompt manifests to all supported coding agents
+tt prompt update --target all --dry-run
+tt prompt update --target all
+tt prompt tags                               # List available selection tags
+
+# Built-in backlog
+tt kdb backlog add --phase 000-foundation --branch main --title 'Check deployment' --kind '確認事項' --file-name check-deployment
+tt kdb backlog list
+tt kdb backlog status                        # Import the shared corpus if needed and show differences
+tt kdb backlog pack                          # Write changed items to the shared corpus
+
+# All knowledge databases
+tt kdb-track list
+tt kdb-track status-all
+
+# Agent memory
+tt agent status
+tt agent intake list --status pending
+```
+
+Edit agent rules, skills, and workflows in `prompts/manifest/code_content/`, then deploy them with `tt prompt update`. See [Prompt Manifest Update](prompts/manifest/code_content/capabilities/prompt-manifest-update.md) and [Knowledge Database](prompts/manifest/code_content/capabilities/knowledge-database.md).
 
 #### Global Flags
 
@@ -159,7 +225,7 @@ tt scaffold --rollback                       # Rollback last scaffold operation
 
 ### Pre-built Binaries (Recommended)
 
-Download the latest release from [GitHub Releases](https://github.com/axsh/tokotachi/releases).
+Download the latest release from [GitHub Releases](https://github.com/axsh/tokotachi/releases). Each archive contains a directory named after the release version, such as `tt-v0.11.0/`.
 
 #### Linux / macOS
 
@@ -168,18 +234,20 @@ Download the latest release from [GitHub Releases](https://github.com/axsh/tokot
 curl -LO https://github.com/axsh/tokotachi/releases/latest/download/tt_linux_amd64.tar.gz
 
 # Extract
-tar xzf tt_linux_amd64.tar.gz
+mkdir -p tt-install
+tar xzf tt_linux_amd64.tar.gz -C tt-install
 
-# Move to PATH
-sudo mv tt /usr/local/bin/
+# Move to PATH (use the directory name extracted from the archive)
+sudo mv tt-install/tt-*/tt /usr/local/bin/
 ```
 
 #### macOS (Apple Silicon)
 
 ```bash
 curl -LO https://github.com/axsh/tokotachi/releases/latest/download/tt_darwin_arm64.tar.gz
-tar xzf tt_darwin_arm64.tar.gz
-sudo mv tt /usr/local/bin/
+mkdir -p tt-install
+tar xzf tt_darwin_arm64.tar.gz -C tt-install
+sudo mv tt-install/tt-*/tt /usr/local/bin/
 ```
 
 #### Windows
@@ -188,67 +256,78 @@ sudo mv tt /usr/local/bin/
 
 Installs to `%LOCALAPPDATA%\Axsh\Tokotachi\bin` and configures user PATH. No admin privileges required.
 
+1. Download `tt_windows_amd64.zip` from [Releases](https://github.com/axsh/tokotachi/releases).
+2. Extract the zip file and open PowerShell in the extracted `tt-v<version>` directory.
+3. Run:
+
 ```powershell
-# Clone and install
-git clone https://github.com/axsh/tokotachi.git
-cd tokotachi
-powershell -ExecutionPolicy Bypass -File .\scripts\dist\tool\internal\win\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Open a new terminal and verify with `tt --help`.
+Open a new terminal and verify with `tt --version`.
 
-To uninstall:
+To uninstall, run the following command from the same extracted directory:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\dist\tool\internal\win\uninstall.ps1
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
 
 **Option B: Manual Install**
 
 1. Download `tt_windows_amd64.zip` from [Releases](https://github.com/axsh/tokotachi/releases)
 2. Extract the zip file
-3. Move `tt.exe` to a directory in your `PATH`
+3. Move `tt-v<version>\tt.exe` to a directory in your `PATH`
 
 ---
 
 ## Build and Developer Tools
 
-To build from source, you need **Go 1.24+**, **Docker**, **Git**, and **Bash** (Git Bash on Windows).
+To build from source, you need **Go 1.25+**, **Python 3** with PyYAML, **Git**, and **Bash** (Git Bash on Windows). **Docker** is required for container-based development environments.
 
 ### Bootstrapping Development Environment
-To build and install all CLI developer tools defined under the `features/` directory:
+
+To build and install all CLI developer tools defined in `tools/manifests/`:
 
 ```bash
-./scripts/dist/bootstrap-tools.sh
+./scripts/dev/bootstrap.sh
 ```
 
 ### Building and Installing Tools Individually
+
 You can build and install a specific tool (such as `tt`) using individual pipeline scripts:
 
 ```bash
-# Build the binary (outputs to bin/tt)
-./scripts/dist/build.sh tt
+# Build the binaries for all supported platforms (outputs to dist/tt/)
+./scripts/dist/tool/internal/build.sh tt
 
-# Install the built tool to your user PATH
-./scripts/dist/install-tools.sh tt
+# Copy the binary for the current platform to bin/tt (bin/tt.exe on Windows)
+./scripts/dev/install-tools.sh tt
+
+# Verify
+./bin/tt version        # Windows: ./bin/tt.exe version
 ```
 
 ---
 
 ## Running Tests
 
-Test automation scripts are located in the [scripts/process/](file:///c:/Users/yamya/myprog/tokotachi/work/fix-antigravity-ide/scripts/process) directory.
+Test automation scripts are located in the [scripts/process/](scripts/process) directory.
 
 ### 1. Build & Unit Tests
+
 To compile all modules and run Go package unit tests (excluding the `tests/` directory):
 
 ```bash
 ./scripts/process/build.sh
+
+# Go backend only
+./scripts/process/build.sh --backend-only
 ```
 
 - If this script fails (Exit Code != 0), do not proceed to integration tests. Fix all compilation and unit test errors first.
 
 ### 2. Integration & E2E Tests
+
 To run integration tests in the `tests/` directory (supporting Go test suites and Python test setups):
 
 ```bash
@@ -261,7 +340,7 @@ To run integration tests in the `tests/` directory (supporting Go test suites an
 # Run a specific test case name (passed to Go's -run filter)
 ./scripts/process/integration_test.sh --categories "tt" --specify "TestEditor_CustomEditorDynamicLaunch"
 
-# Resume from the last failed test category
+# Resume from the last failed test
 ./scripts/process/integration_test.sh --resume
 ```
 
@@ -269,14 +348,47 @@ To run integration tests in the `tests/` directory (supporting Go test suites an
 
 ## Release and GitHub Distribution
 
-Release and publishing pipelines are automated via scripts located in the [scripts/dist/](file:///c:/Users/yamya/myprog/tokotachi/work/feat-arch-memory/scripts/dist) directory.
+Release and publishing pipelines are automated via scripts located in the [scripts/dist/](scripts/dist) directory. See also [scripts/dist/README.md](scripts/dist/README.md).
 
 ### 1. Tool Release (tt)
 
-Automates building, packaging, and publishing the `tt` CLI tool. Note that publishing requires GitHub CLI (`gh`) credentials.
+The following sequence publishes the version commit before creating the GitHub Release, so that the release tag points to the source containing the same version. Publishing requires GitHub CLI (`gh`) credentials.
 
-#### All-in-One Quick Release (Recommended)
-This runs the full build, packages the binaries, creates a GitHub Release, and publishes update manifests to Scoop/Homebrew:
+```bash
+VERSION=v0.12.0
+
+# 1. Embed the version and build cross-platform binaries
+./scripts/dist/tool/internal/set_embedded_version.sh features/tt/internal/version/version.go "$VERSION"
+./scripts/dist/tool/internal/build.sh tt
+
+# 2. Write release notes to releases/notes/$VERSION.md and copy them to releases/notes/latest.md
+cp "releases/notes/$VERSION.md" releases/notes/latest.md
+
+# 3. Package
+./scripts/dist/tool/internal/package.sh tt "$VERSION"
+```
+
+> [!TIP]
+> **Verify before publishing**:
+> You can manually verify the packaged artifacts (e.g., check that the correct binaries and Windows installer scripts/README are included inside the zip/tar.gz files) under `dist/tt/<version>/` before proceeding to the publish step.
+
+```bash
+# 4. Commit and push the version and release notes
+git add -- features/tt/internal/version/version.go "releases/notes/$VERSION.md" releases/notes/latest.md
+git commit -m "chore(tt): bump embedded version to $VERSION"
+git push origin HEAD
+
+# 5. Tag the release commit and publish to GitHub Releases
+git tag "$VERSION"
+git push origin "$VERSION"
+./scripts/dist/tool/internal/publish.sh tt "$VERSION"
+```
+
+After publishing, update the download URLs and checksums in [Homebrew](tools/installers/homebrew/Formula/tt.rb) and [Scoop](tools/installers/scoop/tt.json) using `dist/tt/<version>/checksums.txt`.
+
+#### All-in-One Release Script
+
+The all-in-one script embeds the version, builds, generates release notes, packages, commits the version, and publishes:
 
 ```bash
 # A. Release by incrementing patch version (e.g., v2.0.0 -> v2.0.1)
@@ -285,35 +397,16 @@ This runs the full build, packages the binaries, creates a GitHub Release, and p
 # B. Release with a specific version name
 ./scripts/dist/tool/release.sh tt v2.1.0
 
-# C. Release by incrementing minor version (e.g., +v0.1.0)
-./scripts/dist/tool/release.sh tt +v0.1.0
+# C. Release by incrementing minor version (e.g., v2.0.1 -> v2.1.0)
+./scripts/dist/tool/release.sh tt +v0.1
 ```
 
-#### Manual Step-by-Step Release Flow
-You can trigger each step of the release pipeline individually for fine-grained control:
-
-##### Step 1: Build cross-platform binaries
-```bash
-./scripts/dist/tool/internal/build.sh tt
-```
-
-##### Step 2: Packaging release artifacts
-```bash
-./scripts/dist/tool/internal/package.sh tt v2.0.0
-```
-
-> [!TIP]
-> **Verify before publishing**:
-> You can manually verify the packaged artifacts (e.g., check that the correct binaries and Windows installer scripts/README are included inside the zip/tar.gz files) under `dist/tt/v2.0.0/` before proceeding to the publish step.
-
-##### Step 3: Publish to distribution channels
-```bash
-./scripts/dist/tool/internal/publish.sh tt v2.0.0
-```
+> [!WARNING]
+> The all-in-one script does not push the version commit before publishing. `gh release create` creates a new tag on the remote default branch, which may not contain that commit. The release note generator also reads merge commits only, so changes pushed directly to `main` need hand-written release notes. Use the step-by-step flow above to control both.
 
 ### 2. Content Release (Catalog Templates)
 
-Automates building the templatizer, packaging catalog originals into scaffolds, and pushing updates to the current active branch of the remote repository:
+Runs the build and unit tests, regenerates `catalog/scaffolds/`, `catalog.yaml`, and `meta.yaml` from `catalog/originals/`, then commits and pushes the generated catalog to the current branch:
 
 ```bash
 ./scripts/dist/content/release.sh
@@ -321,44 +414,25 @@ Automates building the templatizer, packaging catalog originals into scaffolds, 
 
 ---
 
-## Development and Release Workflow
+## Development Workflow
 
-This project uses an **AI-assisted development workflow** integrated with branch-based release pipelines.
+### Development Loop (AI-Assisted)
 
-### 1. Development Loop (AI-Assisted)
-
-For any code changes (features, tools) or catalog updates (content), create a new feature branch and follow the structured development phases:
+The standard development phases are:
 
 ```
-  Branch out ──> Specification ──> Implementation Plan ──> Execution ──> Verification
+  Investigation (optional) ──> Specification ──> Implementation Plan ──> Execution ──> Verification
 ```
 
 #### Workflow Phases
-1. **Specification** — Capture requirements in `prompts/phases/` using the [create-specification](.agent/workflows/create-specification.md) workflow.
-2. **Implementation Plan** — Generate detailed technical plans using the [create-implementation-plan](.agent/workflows/create-implementation-plan.md) workflow.
-3. **Execution** — Implement code, tests, and catalog modifications using the [execute-implementation-plan](.agent/workflows/execute-implementation-plan.md) workflow.
-4. **Verification** — Verify changes by running the [build-pipeline](.agent/workflows/build-pipeline.md) workflow.
 
-*Each phase requires a **human review checkpoint** before proceeding to the next. AI will not automatically proceed to the next phase without explicit approval.*
+1. **Investigation** — Investigate the codebase and save the report in `prompts/phases/<phase>/branches/<branch>/investigations/` using the [investigate](prompts/manifest/code_content/procedures/investigate.md) workflow.
+2. **Specification** — Capture requirements in `prompts/phases/<phase>/branches/<branch>/ideas/` using the [create-specification](prompts/manifest/code_content/procedures/create-specification.md) workflow.
+3. **Implementation Plan** — Generate a detailed technical plan in `prompts/phases/<phase>/branches/<branch>/plans/` using the [create-implementation-plan](prompts/manifest/code_content/procedures/create-implementation-plan.md) workflow.
+4. **Execution** — Implement code, tests, and catalog modifications using the [execute-implementation-plan](prompts/manifest/code_content/procedures/execute-implementation-plan.md) workflow.
+5. **Verification** — Verify changes by running the [build-pipeline](prompts/manifest/code_content/procedures/build-pipeline.md) workflow, and record manual verification steps with [create-reproducible-report](prompts/manifest/code_content/procedures/create-reproducible-report.md).
 
----
-
-### 2. Release Workflows
-
-Once verification is complete, release changes depending on the component type:
-
-#### A. Tool Release (tt CLI Tool)
-The tool release embeds the product version, compiles binaries, packages archives, and publishes them to GitHub Releases.
-- The product version lives in `features/tt/internal/version/version.go`. Confirm a local binary with `tt version`.
-- Run `./scripts/dist/tool/release.sh tt` (or with an absolute `vN.N.N`) to publish.
-- The script rewrites the embedded constant to the release version, rebuilds, packages, commits `version.go`, then creates the GitHub Release tag so source, tag, and binary match.
-- Typically run from the `main` branch or a dedicated release branch after code changes are merged.
-
-#### B. Content Release (Catalog Templates)
-Since catalog templates (`catalog/scaffolds/`, indices, metadata) are stored directly inside the Git repository, content release commits changes to the repository itself:
-1. **Run Content Release** — Execute `./scripts/dist/content/release.sh` on your active branch. This automatically builds verification binaries, regenerates the catalog, generates local commits, and pushes them directly to the active remote branch.
-2. **Create Pull Request** — Create a Pull Request (PR) from your feature branch to the `main` branch on GitHub.
-3. **Merge and Complete** — Once the PR is merged, the release is complete. The new catalog templates become immediately active and resolvable by `tt` clients.
+In the standard flow, a human reviews the specification and the implementation plan before execution. After reviewing a specification, the [execute-all-after-spec](prompts/manifest/code_content/procedures/execute-all-after-spec.md) workflow can run planning, implementation, and verification without stopping between these steps.
 
 ## Contributing
 
@@ -367,27 +441,35 @@ Since catalog templates (`catalog/scaffolds/`, indices, metadata) are stored dir
 New features are generated from templates using the `scaffold` command and placed under `features/`:
 
 ```bash
-tt scaffold [category] [name]
+tt scaffold --list
+tt scaffold feature axsh-go-standard
 ```
+
+### Updating Agent Configuration
+
+Edit the canonical templates in `prompts/manifest/code_content/`, mirror shared changes to `catalog/originals/axsh/go-standard-project/base/`, and deploy with `tt prompt update --target all`.
 
 ### Rules and Standards
 
-- [Coding Rules](prompts/rules/coding-rules.md)
-- [Testing Rules](prompts/rules/testing-rules.md)
-- [Planning Rules](prompts/rules/planning-rules.md)
-- [Vibe Coding Standard](prompts/rules/Vibe-Coding-Standard.md)
+- [Project Instructions](prompts/manifest/code_content/policies/project-instructions.md)
+- [Coding Rules](prompts/manifest/code_content/policies/coding-rules.md)
+- [Testing Rules](prompts/manifest/code_content/policies/testing-rules.md)
+- [Planning Rules](prompts/manifest/code_content/policies/planning-rules.md)
+- [Logging Rules](prompts/manifest/code_content/policies/logging-rules.md)
+- [Web Security Rules](prompts/manifest/code_content/policies/web-security-rules.md)
+- [Vibe Coding Standard](prompts/manifest/code_content/refs/vibe-coding-standard.md)
 
 ## Tech Stack
 
 | Component | Technology |
 |---|---|
-| Core CLI | Go 1.24, Cobra |
+| Core CLI | Go 1.25, Cobra |
+| Backlog storage | Embedded SQLite, JSON corpus |
 | Testing | Go `testing`, `testify`; Python (integration) |
 | Configuration | YAML (`gopkg.in/yaml.v3`) |
 | Containers | Docker, Dev Containers |
-| Infrastructure | Docker Compose |
-| CI Scripts | Bash |
+| Automation Scripts | Bash, PowerShell |
 
 ## License
 
-This project is licensed under the GPLv3 License.
+This project is licensed under the [GNU General Public License v3.0](LICENSE).
