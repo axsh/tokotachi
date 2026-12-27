@@ -10,17 +10,20 @@ disable-model-invocation: false
 このワークフローは、コードベースの調査・分析を行い、その結果をレポートとしてまとめます。
 **コードの修正や変更は一切行いません。**
 
+調査レポートの正本出力先は、仕様書の `ideas/` と同様に
+`prompts/phases/.../branches/.../investigations/` とする
+
 ## 目的
 
 - バグの原因特定、設計の理解、依存関係の把握などの調査を体系的に実施する
 - 調査結果を構造化されたレポートとしてまとめ、ユーザーに報告する
-- コードベースに影響を与えず、読み取り専用で作業する
+- コードベースに影響を与えず、読み取り専用で作業する（レポート文書の配置・コミットは例外）
 
 ## 制約事項
 
 > [!CAUTION]
 > - ソースコードの変更（追加・編集・削除）は**絶対に行わない**こと
-> - `git commit`, `git push` などのリポジトリ変更操作は**禁止**
+> - `git push` などのリモート変更操作は**禁止**（調査レポートのローカル `git commit` は §5 で実施）
 > - ビルドスクリプトや生成系コマンドの実行は**禁止**（ただし調査目的の読み取り系コマンドは可）
 
 ### 許可される操作
@@ -31,6 +34,7 @@ disable-model-invocation: false
 - ログファイルの閲覧・分析
 - `go doc`, `go vet`, `go list` 等の読み取り系Goツール
 - 中間ファイルの出力（`tmp/` ディレクトリ以下のみ）
+- **調査レポート**の作成・更新・保存（`prompts/phases/.../branches/.../investigations/` 以下のみ）と、そのファイルのローカル `git commit`
 
 ### 禁止される操作
 
@@ -42,12 +46,25 @@ disable-model-invocation: false
 
 ## 1. 調査の開始
 
-1. **調査対象の確認**:
+1. **ステータスの取得**:
+    * `scripts/utils/show_current_status.sh` を実行する。
+    * JSON出力から `phase`, `branch`, `next_investigations_id` を取得する。
+    * 以下、それぞれを `[Phase]`, `[Branch]`, `[NextID]` とする。
+
+2. **出力先の決定**:
+    * 調査を実施する前に、保存先を `prompts/phases/[Phase]/branches/[Branch]/investigations/[NextID]-[名前].md` に決める。
+    * `[Branch]` には、現在のブランチ名をそのまま使う。スラッシュを含むブランチ名（例: `feature/team/foo`）も置換せず、深いディレクトリ階層として扱う。
+    * 例: `prompts/phases/000-foundation/branches/main/investigations/000-Branch-Slash-Support.md`
+    * ディレクトリが存在しない場合は、`mkdir -p "prompts/phases/[Phase]/branches/[Branch]/investigations"` で親ディレクトリを含めて作成する。
+    * `[NextID]` は3桁のゼロ埋め連番とする。最初のレポートは `000` とし、以降は既存レポートの最大番号に1を加える（例: `000`, `001`）。
+    * `[名前]` は、調査内容を表す簡潔な英語名とする（例: `AgentVm-Launch-Latency`）。
+
+3. **調査対象の確認**:
     * ユーザーの依頼内容を正確に把握する。
     * 調査の目的（バグの原因特定、設計理解、パフォーマンス分析など）を明確にする。
     * 不明点がある場合は、調査前にユーザーに確認する。
 
-2. **調査スコープの決定**:
+4. **調査スコープの決定**:
     * 調査対象のファイル、モジュール、機能を特定する。
     * 必要に応じて、関連する仕様書（`prompts/phases/` 配下）や設計ドキュメントを参照する。
 
@@ -76,9 +93,11 @@ disable-model-invocation: false
     * コード内のコメントや GoDoc の確認
     * README や設計ドキュメントの確認
 
+`tmp/` は、作業中の下書きや抽出ログなどの中間ファイルにのみ使用する。**最終レポートは必ず §1 で決めた `investigations/` に保存し、`tmp/` にだけ保存して終えないこと。**
+
 ## 3. レポートの作成
 
-調査結果を Artifact としてレポートにまとめる。
+調査結果を §1 で決めた `prompts/phases/[Phase]/branches/[Branch]/investigations/[NextID]-[名前].md` にマークダウンで保存する。
 
 ### レポートの構成
 
@@ -111,19 +130,35 @@ disable-model-invocation: false
 
 - マークダウン形式で記述する
 - コードスニペットはコードブロックで記載する
-- ファイルパスへのリンクを含める（`file://` 形式）
+- レポート内のファイル参照には、ワークスペースルートからの相対パスの Markdown リンクを用いる（例: `[path/to/file.md](path/to/file.md)`）。詳細は `.codex/skills/portable-file-references/SKILL.md` を参照する
 - 必要に応じて Mermaid 図やテーブルを使用する
 
-## 4. 報告
+## 4. レポートの確認
 
-1. **レポートの提示**:
-    * 作成したレポートをユーザーに提示する。
+1. 作成したレポートが、概要・手法・結果・分析をカバーしているか確認する。
+2. レポートが §1 で決めた `investigations/` に保存されているか確認する。
+
+## 5. コミットと報告
+
+1. **ドキュメントの Git コミット**:
+    * 作成・更新した調査レポートのみをローカルでコミットする。
+    * 他にステージ済みの変更があっても含まれないよう、コミット対象のパスを指定する。
+    ```bash
+    git add "prompts/phases/[Phase]/branches/[Branch]/investigations/[ファイル名]"
+    git commit -m 'docs: add investigation XXX-Name' -- "prompts/phases/[Phase]/branches/[Branch]/investigations/[ファイル名]"
+    ```
+    * 修正が複数回あった場合は、最終版をまとめてコミットしても構わない。
+    * `git push` はユーザーが明示したときのみ行う。
+
+2. **レポートの提示**:
+    * 作成したレポートを、ワークスペースルートからの相対パスの Markdown リンクでユーザーに提示する（例: `[XXX-Name.md](prompts/phases/.../investigations/XXX-Name.md)`）。チャット内の他のファイル参照も同じ形式にする。
     * 重要な発見事項がある場合は、レポートとは別にチャットでもハイライトする。
 
-2. **フォローアップ**:
+3. **フォローアップ**:
     * ユーザーからの追加質問に対応する。
-    * 必要に応じて追加調査を実施する。
-    * 調査結果を受けて修正が必要な場合は、ユーザーに別ワークフロー（`/create-specification` → `/create-implementation-plan` → `/execute-implementation-plan`）の利用を提案する。
+    * 必要に応じて追加調査を実施し、同じレポートを更新するか、`scripts/utils/show_current_status.sh` を再実行して新しい `next_investigations_id` で続報レポートを作成する（内容の連続性で判断する）。
+    * 更新または新規作成したレポートも、§5 の手順でそのレポートのみをローカルコミットし、相対パスの Markdown リンクで報告する。
+    * 調査結果を受けて修正が必要な場合は、ユーザーに別ワークフロー（`/create-specification` → `/create-implementation-plan` → `/execute-implementation-plan`）の利用を提案する。勝手に仕様書・実装計画を作らない。
 
 ## 禁止事項（再掲）
 
@@ -131,3 +166,4 @@ disable-model-invocation: false
 - **仕様書・実装計画書の作成・変更**
 - **ビルド・テストの実行**
 - 調査の範囲を超えた作業の実施
+- 調査レポート以外の `prompts/` 改変
