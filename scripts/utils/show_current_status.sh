@@ -61,12 +61,17 @@ NEXT_IDEA_ID=$(get_next_id "$IDEAS_DIR")
 PLANS_DIR="prompts/phases/${PHASE_NAME}/branches/${BRANCH_NAME}/plans"
 NEXT_PLAN_ID=$(get_next_id "$PLANS_DIR")
 
+# 5. Get Next Investigation ID
+INVESTIGATIONS_DIR="prompts/phases/${PHASE_NAME}/branches/${BRANCH_NAME}/investigations"
+NEXT_INVESTIGATIONS_ID=$(get_next_id "$INVESTIGATIONS_DIR")
+
 # Output JSON
 cat <<EOF
 {
   "phase": "${PHASE_NAME}",
   "branch": "${BRANCH_NAME}",
   "next_idea_id": "${NEXT_IDEA_ID}",
-  "next_plan_id": "${NEXT_PLAN_ID}"
+  "next_plan_id": "${NEXT_PLAN_ID}",
+  "next_investigations_id": "${NEXT_INVESTIGATIONS_ID}"
 }
 EOF

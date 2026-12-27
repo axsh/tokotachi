@@ -58,6 +58,7 @@ get_next_id() {
 # 3. Legacy fields (backward compatibility for ideas / plans)
 NEXT_IDEA_ID=$(get_next_id "${BRANCH_DIR}/ideas")
 NEXT_PLAN_ID=$(get_next_id "${BRANCH_DIR}/plans")
+NEXT_INVESTIGATIONS_ID=$(get_next_id "${BRANCH_DIR}/investigations")
 
 # 4. Dynamic fields: one next_<dirname>_id per subdirectory under the branch
 DYNAMIC_FIELDS=""
@@ -65,6 +66,8 @@ if [ -d "$BRANCH_DIR" ]; then
   while IFS= read -r dir; do
     [ -z "$dir" ] && continue
     name=$(basename "$dir")
+    # investigations is always emitted as a fixed field.
+    [ "$name" = "investigations" ] && continue
     next_id=$(get_next_id "$dir")
     DYNAMIC_FIELDS="${DYNAMIC_FIELDS},
   \"next_${name}_id\": \"${next_id}\""
@@ -77,6 +80,7 @@ cat <<EOF
   "phase": "${PHASE_NAME}",
   "branch": "${BRANCH_NAME}",
   "next_idea_id": "${NEXT_IDEA_ID}",
-  "next_plan_id": "${NEXT_PLAN_ID}"${DYNAMIC_FIELDS}
+  "next_plan_id": "${NEXT_PLAN_ID}",
+  "next_investigations_id": "${NEXT_INVESTIGATIONS_ID}"${DYNAMIC_FIELDS}
 }
 EOF
