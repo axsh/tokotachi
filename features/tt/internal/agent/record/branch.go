@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/axsh/tokotachi/features/tt/internal/agent"
+	"github.com/axsh/tokotachi/pkg/branchpath"
 )
 
 // GitExecutor abstracts git command execution for testability.
@@ -29,7 +30,7 @@ func (g *RealGitExecutor) Run(args ...string) (string, error) {
 }
 
 var (
-	slugUnsafeChars    = regexp.MustCompile(`[^A-Za-z0-9._-]`)
+	slugUnsafeChars     = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 	slugConsecutiveDash = regexp.MustCompile(`-{2,}`)
 )
 
@@ -70,6 +71,9 @@ func DeriveBranchPackage(git *agent.GitInfo, executor GitExecutor) *agent.Branch
 		short = short[:8]
 	}
 	id := fmt.Sprintf("BR-%s-%s", slug, short)
+	if strings.Contains(git.Branch, "/") && branchpath.Validate(git.Branch) == nil {
+		id = git.Branch + "/BR-" + short
+	}
 
 	return &agent.BranchPackageInfo{
 		Key:       key,

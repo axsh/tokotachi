@@ -2,9 +2,12 @@ package emitter
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/axsh/tokotachi/pkg/branchpath"
 )
 
 // BranchSkill represents a skill file discovered in branches/*/skills/.
@@ -32,46 +35,83 @@ func ScanBranchSkills(rootDir, promptsDir string) ([]BranchSkill, error) {
 		return nil, nil
 	}
 
-	branchEntries, err := os.ReadDir(branchesDir)
-	if err != nil {
+	if _, err := os.ReadDir(branchesDir); err != nil {
 		return nil, fmt.Errorf("failed to read branches directory: %w", err)
 	}
 
 	var skills []BranchSkill
+	skillDirs := make(map[string]bool)
 
-	for _, branchEntry := range branchEntries {
-		if !branchEntry.IsDir() {
-			continue
+	err := filepath.WalkDir(branchesDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if path == branchesDir {
+				return err
+			}
+			return nil
+		}
+		if path == branchesDir {
+			return nil
+		}
+		if branchpath.IsLinkMode(d.Type()) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		if skillDirs[path] {
+			return nil
+		}
+		// Do not treat the contents of a skill itself as branch packages.
+		if skillDirs[filepath.Dir(path)] {
+			if _, err := os.Stat(filepath.Join(path, "SKILL.md")); err == nil {
+				return filepath.SkipDir
+			}
 		}
 
-		skillsDir := filepath.Join(branchesDir, branchEntry.Name(), "skills")
-		if _, err := os.Stat(skillsDir); os.IsNotExist(err) {
-			continue
+		rel, err := filepath.Rel(branchesDir, path)
+		if err != nil {
+			return err
+		}
+		branchID := filepath.ToSlash(rel)
+		depth := strings.Count(branchID, "/") + 1
+		if depth == 2 || (depth >= 3 && !strings.HasPrefix(d.Name(), "BR-")) {
+			return nil
 		}
 
+		skillsDir := filepath.Join(path, "skills")
+		info, err := os.Lstat(skillsDir)
+		if err != nil || !info.IsDir() || branchpath.IsLink(info) {
+			return nil
+		}
 		skillEntries, err := os.ReadDir(skillsDir)
 		if err != nil {
-			continue // skip unreadable dirs
+			return nil // skip unreadable dirs
 		}
+		skillDirs[skillsDir] = true
 
 		for _, skillEntry := range skillEntries {
 			if !skillEntry.IsDir() {
 				continue
 			}
-
 			skillMDPath := filepath.Join(skillsDir, skillEntry.Name(), "SKILL.md")
 			content, err := os.ReadFile(skillMDPath)
 			if err != nil {
 				continue // skip skills without SKILL.md
 			}
-
 			skills = append(skills, BranchSkill{
 				ID:       skillEntry.Name(),
 				Path:     skillMDPath,
 				Content:  string(content),
-				BranchID: branchEntry.Name(),
+				BranchID: branchID,
 			})
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to read branches directory: %w", err)
 	}
 
 	return skills, nil

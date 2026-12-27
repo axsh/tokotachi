@@ -181,7 +181,7 @@ func TestDeriveBranchPackage(t *testing.T) {
 			remoteURL: "git@github.com:axsh/tokotachi.git",
 			checkFunc: func(t *testing.T, bp *agent.BranchPackageInfo) {
 				assert.Equal(t, "axsh/tokotachi:feature/auth:abc12345deadbeef", bp.Key)
-				assert.Equal(t, "BR-feature-auth-abc12345", bp.ID)
+				assert.Equal(t, "feature/auth/BR-abc12345", bp.ID)
 				assert.Equal(t, "feature/auth", bp.Branch)
 				assert.Equal(t, "abc12345deadbeef", bp.MergeBase)
 			},
@@ -261,6 +261,10 @@ func TestDeriveBranchPackage_IDPathSafety(t *testing.T) {
 			git := &agent.GitInfo{Branch: branch, MergeBase: "abc12345deadbeef"}
 			result := DeriveBranchPackage(git, mock)
 			require.NotNil(t, result)
+			if branch == "feature/foo/bar" {
+				assert.Equal(t, "feature/foo/bar/BR-abc12345", result.ID)
+				return
+			}
 			assert.False(t, unsafePattern.MatchString(result.ID),
 				"ID %q should not contain path-unsafe chars", result.ID)
 		})

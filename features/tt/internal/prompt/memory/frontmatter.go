@@ -3,7 +3,6 @@ package memory
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -130,9 +129,18 @@ func ParseAllMemoryDocs(rootDir, pattern string) ([]*manifest.MemoryDoc, []manif
 // shouldSkipMemoryPath returns true if the path should be excluded from
 // memory document parsing. Paths under var/ and schemas/ are excluded.
 func shouldSkipMemoryPath(path string) bool {
-	normalized := filepath.ToSlash(path)
-	return strings.Contains(normalized, "/var/") ||
-		strings.Contains(normalized, "/schemas/")
+	normalized := strings.ReplaceAll(path, `\`, `/`)
+	parts := strings.Split(normalized, "/")
+	for i := 0; i+2 < len(parts); i++ {
+		if parts[i] == "memory" && (parts[i+1] == "var" || parts[i+1] == "schemas") {
+			return true
+		}
+		// Once inside the branches directory, later components are branch names.
+		if parts[i] == "memory" && parts[i+1] == "branches" {
+			return false
+		}
+	}
+	return false
 }
 
 // isGeneratedFile checks if a file contains the generated file banner
