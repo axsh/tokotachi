@@ -75,7 +75,7 @@ func TestValidateBranchName(t *testing.T) {
 		{"normal branch", "my-feature", false},
 		{"case sensitive Main", "Main", false},
 		{"case sensitive MASTER", "MASTER", false},
-		{"empty string", "", false},
+		{"empty string", "", true},
 		{"main prefix", "main-feature", false},
 	}
 	for _, tt := range tests {
@@ -84,7 +84,11 @@ func TestValidateBranchName(t *testing.T) {
 			if tt.wantErr {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.branch)
-				assert.Contains(t, err.Error(), "reserved")
+				if tt.branch == "" {
+					assert.Contains(t, err.Error(), "invalid branch name")
+				} else {
+					assert.Contains(t, err.Error(), "reserved")
+				}
 			} else {
 				require.NoError(t, err)
 			}

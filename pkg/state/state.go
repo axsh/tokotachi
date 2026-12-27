@@ -2,11 +2,13 @@ package state
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/axsh/tokotachi/pkg/branchpath"
 	"gopkg.in/yaml.v3"
 )
 
@@ -164,21 +166,48 @@ func Remove(path string) error {
 // ScanStateFiles finds all state files under work/ directory.
 // Returns a map of branch name -> StateFile.
 func ScanStateFiles(repoRoot string) (map[string]StateFile, error) {
-	pattern := filepath.Join(repoRoot, "work", "*.state.yaml")
-	matches, err := filepath.Glob(pattern)
-	if err != nil {
-		return nil, fmt.Errorf("failed to glob state files: %w", err)
-	}
-
-	result := make(map[string]StateFile, len(matches))
-	for _, path := range matches {
-		branch := strings.TrimSuffix(filepath.Base(path), ".state.yaml")
+	root := filepath.Join(repoRoot, "work")
+	result := make(map[string]StateFile)
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if path == root && os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if path == root {
+			return nil
+		}
+		if branchpath.IsLinkMode(d.Type()) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || !strings.HasSuffix(d.Name(), ".state.yaml") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		branch := strings.TrimSuffix(filepath.ToSlash(rel), ".state.yaml")
 		sf, err := Load(path)
 		if err != nil {
 			// Skip corrupted files instead of failing entirely
-			continue
+			return nil
 		}
 		result[branch] = sf
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to scan state files: %w", err)
 	}
 	return result, nil
 }

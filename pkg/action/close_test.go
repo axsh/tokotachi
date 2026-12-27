@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/axsh/tokotachi/pkg/action"
 	"github.com/axsh/tokotachi/internal/cmdexec"
 	"github.com/axsh/tokotachi/internal/log"
+	"github.com/axsh/tokotachi/pkg/action"
 	"github.com/axsh/tokotachi/pkg/state"
 	"github.com/axsh/tokotachi/pkg/worktree"
 	"github.com/stretchr/testify/assert"
@@ -90,7 +90,7 @@ func TestClose_WithFeature_LastFeature_CleansUpWorktree(t *testing.T) {
 	// Verify: state file should be removed (auto cleanup)
 	statePath := state.StatePath(env.RepoRoot, branch)
 	_, statErr := os.Stat(statePath)
-	assert.True(t, os.IsNotExist(statErr), "state file should be deleted after last feature close")
+	assert.NoError(t, statErr, "dry-run close should preserve the state file")
 
 	// Verify: worktree remove command should be recorded
 	recs := env.Recorder.Records()
@@ -134,7 +134,7 @@ func TestClose_WithFeature_OtherFeaturesRemain_KeepsWorktree(t *testing.T) {
 	sf, loadErr := state.Load(statePath)
 	require.NoError(t, loadErr)
 	assert.Contains(t, sf.Features, "feature-b", "feature-b should remain in state")
-	assert.NotContains(t, sf.Features, "feature-a", "feature-a should be removed from state")
+	assert.Contains(t, sf.Features, "feature-a", "dry-run close should preserve the feature in state")
 
 	// Verify: worktree remove should NOT be called
 	recs := env.Recorder.Records()
@@ -207,7 +207,7 @@ func TestClose_WithoutFeature_Unchanged(t *testing.T) {
 	// Verify: state file should be removed
 	statePath := state.StatePath(env.RepoRoot, branch)
 	_, statErr := os.Stat(statePath)
-	assert.True(t, os.IsNotExist(statErr), "state file should be deleted")
+	assert.NoError(t, statErr, "dry-run close should preserve the state file")
 
 	// Verify: worktree remove + branch delete commands recorded
 	recs := env.Recorder.Records()
@@ -275,11 +275,11 @@ func TestClose_WithNestedWorktrees_ClosesChildrenFirst(t *testing.T) {
 
 	// Verify parent state file is removed (from env.RepoRoot)
 	_, err1 := os.Stat(state.StatePath(env.RepoRoot, parentBranch))
-	assert.True(t, os.IsNotExist(err1), "parent state file should be deleted")
+	assert.NoError(t, err1, "dry-run close should preserve the parent state file")
 
 	// Verify child state file is removed (from childRepoRoot = parent worktree path)
 	_, err2 := os.Stat(state.StatePath(childRepoRoot, childBranch))
-	assert.True(t, os.IsNotExist(err2), "child state file should be deleted")
+	assert.NoError(t, err2, "dry-run close should preserve the child state file")
 }
 
 func TestClose_DepthLimitStopsRecursion(t *testing.T) {
@@ -306,12 +306,11 @@ func TestClose_DepthLimitStopsRecursion(t *testing.T) {
 		Yes:         true,
 		Depth:       1, // Only 1 level deep
 	}, env.WM)
-	require.NoError(t, err)
+	require.ErrorContains(t, err, "depth limit reached")
 
 	recs := env.Recorder.Records()
-	// b should be closed (depth=1 allows descending to b)
-	assert.True(t, hasRecordContaining(recs, "branch") && hasRecordContaining(recs, "b"),
-		"branch b should be closed at depth=1")
+	assert.False(t, hasRecordContaining(recs, "worktree remove"),
+		"parent worktrees should remain when the depth limit leaves children")
 	// c should NOT be closed (depth=0 for b's children)
 	hasCRemove := false
 	for _, r := range recs {

@@ -319,7 +319,7 @@ func TestDelete_RemovesStateFile(t *testing.T) {
 	// Verify state file is removed
 	statePath := state.StatePath(env.RepoRoot, branch)
 	_, statErr := os.Stat(statePath)
-	assert.True(t, os.IsNotExist(statErr), "state file should be deleted after delete")
+	assert.NoError(t, statErr, "dry-run delete should preserve the state file")
 }
 
 func TestDelete_PruneBeforeBranchDelete(t *testing.T) {

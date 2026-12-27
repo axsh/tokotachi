@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/axsh/tokotachi/internal/cmdexec"
+	"github.com/axsh/tokotachi/pkg/branchpath"
 	pkglog "github.com/axsh/tokotachi/pkg/log"
 )
 
@@ -59,13 +60,8 @@ func (m *Manager) Exists(branch string) bool {
 func (m *Manager) Create(branch string) error {
 	wtPath := m.Path(branch)
 
-	// Clean up ghost directory: directory exists but is not a valid worktree
-	if info, err := os.Stat(wtPath); err == nil && info.IsDir() {
-		gitPath := filepath.Join(wtPath, ".git")
-		if _, gitErr := os.Stat(gitPath); os.IsNotExist(gitErr) {
-			// Ghost directory — remove before creating new worktree
-			os.RemoveAll(wtPath)
-		}
+	if err := m.prepareCreate(branch); err != nil {
+		return err
 	}
 	gitCmd := cmdexec.ResolveCommand("TT_CMD_GIT", "git")
 
@@ -107,6 +103,14 @@ func (m *Manager) Create(branch string) error {
 // "working trees containing submodules cannot be moved or removed" errors.
 // On failure, it retries after a short delay to handle Windows file-lock issues.
 func (m *Manager) Remove(branch string, force bool) error {
+	if err := branchpath.CheckBranch(m.RepoRoot, branch); err != nil {
+		return err
+	}
+	if !m.dryRun() {
+		if err := m.CheckNoNestedWorktrees(branch); err != nil {
+			return err
+		}
+	}
 	wtPath := m.Path(branch)
 	gitCmd := cmdexec.ResolveCommand("TT_CMD_GIT", "git")
 
@@ -137,8 +141,13 @@ func (m *Manager) Remove(branch string, force bool) error {
 	}
 
 	// Ensure directory is fully removed (git may leave empty directory)
-	if _, err := os.Stat(wtPath); err == nil {
-		os.RemoveAll(wtPath)
+	if !m.dryRun() {
+		if _, err := os.Stat(wtPath); err == nil {
+			if err := m.CheckNoNestedWorktrees(branch); err != nil {
+				return err
+			}
+			os.RemoveAll(wtPath)
+		}
 	}
 	return nil
 }
@@ -183,22 +192,7 @@ func (m *Manager) DeleteBranch(branch string, force bool) error {
 // the given branch's work/ directory. Only directories with a .git file
 // (valid worktrees) are included; ghost directories are excluded.
 func (m *Manager) FindNestedWorktrees(branch string) []string {
-	childWorkDir := filepath.Join(m.Path(branch), "work")
-	entries, err := os.ReadDir(childWorkDir)
-	if err != nil {
-		return nil
-	}
-
-	var result []string
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		gitPath := filepath.Join(childWorkDir, entry.Name(), ".git")
-		if _, statErr := os.Stat(gitPath); statErr == nil {
-			result = append(result, entry.Name())
-		}
-	}
+	result, _ := m.findNested(branch)
 	return result
 }
 

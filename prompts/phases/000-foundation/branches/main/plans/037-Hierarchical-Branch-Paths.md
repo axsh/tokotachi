@@ -234,11 +234,11 @@ func (o Ops) prepareBranchStore() error
 
 ## Step-by-Step Implementation Guide
 
-1. - [ ] **テストの先行作成とレッド確認**:
+1. - [/] **テストの先行作成とレッド確認**:
    * 既存の API を使う統合テストと単体テストを先に作成する。
    * `./scripts/process/build.sh --skip-frontend` の後、`./scripts/process/integration_test.sh --categories tt --specify "TestHierarchicalBranch"` を実行し、失敗を記録する。
    * 新しい API を使う単体テストは、その API を実装する直前に作成し、失敗を確認する。
-2. - [ ] **worktree と状態管理**:
+2. - [x] **worktree と状態管理**:
    * 共通検証、作成前の検証、状態走査、子 worktree の検出、削除後の後片付けを実装する。
    * ビルドと関連テストが成功したらコミットする。
 3. - [ ] **バックログ**:

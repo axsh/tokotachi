@@ -21,6 +21,7 @@ import (
 	"github.com/axsh/tokotachi/internal/cmdexec"
 	"github.com/axsh/tokotachi/internal/log"
 	"github.com/axsh/tokotachi/pkg/action"
+	"github.com/axsh/tokotachi/pkg/branchpath"
 	"github.com/axsh/tokotachi/pkg/detect"
 	"github.com/axsh/tokotachi/pkg/editor"
 	pkglog "github.com/axsh/tokotachi/pkg/log"
@@ -122,7 +123,7 @@ func validateBranch(branch string) error {
 			return fmt.Errorf("%q is a reserved branch name and cannot be used", branch)
 		}
 	}
-	return nil
+	return branchpath.Validate(branch)
 }
 
 // CreateOptions configures the Create operation.
@@ -139,6 +140,9 @@ func (c *Client) Create(branch string, opts CreateOptions) error {
 
 // doCreate is the internal implementation of Create.
 func (c *Client) doCreate(ctx *opContext, branch string, _ CreateOptions) error {
+	if err := branchpath.CheckBranch(c.RepoRoot, branch); err != nil {
+		return err
+	}
 	if ctx.wm.Exists(branch) {
 		ctx.logger.Info("Worktree already exists for branch %s", branch)
 		return nil
@@ -180,6 +184,9 @@ func (c *Client) Up(branch, feature string, opts UpOptions) error {
 
 // doUp is the internal implementation of Up.
 func (c *Client) doUp(ctx *opContext, branch, feature string, opts UpOptions) error {
+	if err := branchpath.CheckBranch(c.RepoRoot, branch); err != nil {
+		return err
+	}
 	containerName := resolve.ContainerName(ctx.projectName, feature)
 	imageName := resolve.ImageName(ctx.projectName, feature)
 
@@ -314,6 +321,9 @@ func (c *Client) Down(branch, feature string, opts DownOptions) error {
 
 // doDown is the internal implementation of Down.
 func (c *Client) doDown(ctx *opContext, branch, feature string, _ DownOptions) error {
+	if err := branchpath.CheckBranch(c.RepoRoot, branch); err != nil {
+		return err
+	}
 	containerName := resolve.ContainerName(ctx.projectName, feature)
 
 	if err := ctx.actionRunner.Down(containerName); err != nil {

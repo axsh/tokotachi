@@ -71,7 +71,7 @@ func runOpen(cmd *cobra.Command, args []string) error {
 	}
 
 	// Record BaseBranch in state file
-	{
+	if !ctx.DryRun {
 		statePath := state.StatePath(ctx.RepoRoot, ctx.Branch)
 		sf, _ := state.Load(statePath)
 		if sf.Branch == "" {

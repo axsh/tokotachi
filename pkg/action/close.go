@@ -3,6 +3,7 @@ package action
 import (
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/axsh/tokotachi/pkg/resolve"
 	"github.com/axsh/tokotachi/pkg/state"
@@ -29,7 +30,31 @@ type CloseOptions struct {
 //
 // Without feature: stop all feature containers, then delete worktree/branch.
 func (r *Runner) Close(opts CloseOptions, wm *worktree.Manager) error {
+	if err := checkDeletePaths(opts.RepoRoot, opts.Branch, wm); err != nil {
+		return err
+	}
+	dryRun := r.DryRun || (wm.CmdRunner != nil && wm.CmdRunner.DryRun)
 	statePath := state.StatePath(opts.RepoRoot, opts.Branch)
+	removeState := func() {
+		if dryRun {
+			return
+		}
+		if rmErr := state.Remove(statePath); rmErr != nil {
+			r.Logger.Warn("State file remove failed: %v", rmErr)
+		}
+	}
+	deletePreservingState := func(deleteOpts DeleteOptions, saved state.StateFile, hadState bool) error {
+		deleteOpts.closedInDryRun = dryRun
+		err := r.Delete(deleteOpts, wm)
+		if err != nil && hadState && !dryRun {
+			if _, statErr := os.Lstat(statePath); os.IsNotExist(statErr) {
+				if saveErr := state.Save(statePath, saved); saveErr != nil {
+					r.Logger.Warn("Failed to restore state file: %v", saveErr)
+				}
+			}
+		}
+		return err
+	}
 
 	if opts.Feature != "" {
 		// Feature-specific close: stop only this container
@@ -51,9 +76,7 @@ func (r *Runner) Close(opts CloseOptions, wm *worktree.Manager) error {
 
 			if !sf.HasActiveFeatures() && len(sf.Features) == 0 {
 				// All features removed: remove state file first, then delegate to Delete
-				if rmErr := state.Remove(statePath); rmErr != nil {
-					r.Logger.Warn("State file remove failed: %v", rmErr)
-				}
+				removeState()
 				r.Logger.Info("All features closed, deleting worktree and branch...")
 				// Check for pending changes before deletion.
 				// If approved and pending changes exist, force deletion is enabled.
@@ -72,10 +95,12 @@ func (r *Runner) Close(opts CloseOptions, wm *worktree.Manager) error {
 					Yes:         true, // already confirmed here
 					Stdin:       nil,
 				}
-				return r.Delete(deleteOpts, wm)
+				return deletePreservingState(deleteOpts, sf, true)
 			}
 			// Other features remain: save updated state
-			if saveErr := state.Save(statePath, sf); saveErr != nil {
+			if dryRun {
+				r.Logger.Info("[DRY-RUN] Would update state file %s", statePath)
+			} else if saveErr := state.Save(statePath, sf); saveErr != nil {
 				r.Logger.Warn("Failed to save state file: %v", saveErr)
 			}
 		}
@@ -113,9 +138,7 @@ func (r *Runner) Close(opts CloseOptions, wm *worktree.Manager) error {
 	}
 
 	// Remove state file before calling Delete to avoid safety guard conflict
-	if rmErr := state.Remove(statePath); rmErr != nil {
-		r.Logger.Warn("State file remove failed: %v", rmErr)
-	}
+	removeState()
 
 	// Check for pending changes before deletion.
 	// If approved and pending changes exist, force deletion is enabled.
@@ -136,5 +159,5 @@ func (r *Runner) Close(opts CloseOptions, wm *worktree.Manager) error {
 		Yes:         true, // already confirmed here
 		Stdin:       nil,
 	}
-	return r.Delete(deleteOpts, wm)
+	return deletePreservingState(deleteOpts, sf, loadErr == nil)
 }

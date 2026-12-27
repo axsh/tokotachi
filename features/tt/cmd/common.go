@@ -8,6 +8,7 @@ import (
 	"github.com/axsh/tokotachi/internal/log"
 	"github.com/axsh/tokotachi/internal/report"
 	"github.com/axsh/tokotachi/pkg/action"
+	"github.com/axsh/tokotachi/pkg/branchpath"
 	"github.com/axsh/tokotachi/pkg/detect"
 	"github.com/axsh/tokotachi/pkg/matrix"
 	"github.com/axsh/tokotachi/pkg/resolve"
@@ -58,7 +59,7 @@ func validateBranchName(branch string) error {
 			return fmt.Errorf("%q is a reserved branch name and cannot be used with tt commands", branch)
 		}
 	}
-	return nil
+	return branchpath.Validate(branch)
 }
 
 // ParseBranchFeature extracts branch and optional feature from args.
@@ -95,6 +96,9 @@ func InitContext(args []string) (*AppContext, error) {
 	repoRoot, err := os.Getwd()
 	if err != nil {
 		repoRoot = "."
+	}
+	if err := branchpath.CheckBranch(repoRoot, branch); err != nil {
+		return nil, err
 	}
 
 	ctx := &AppContext{

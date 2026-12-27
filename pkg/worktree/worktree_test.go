@@ -3,6 +3,7 @@ package worktree_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -76,9 +77,20 @@ func TestRemove_CleansRemainingDirectory(t *testing.T) {
 	m := newTestManager(t, true)
 	dir := m.Path("leftover-branch")
 	require.NoError(t, os.MkdirAll(dir, 0o755))
-	err := m.Remove("leftover-branch", false)
-	require.NoError(t, err)
-	// Directory should be removed after Remove() post-cleanup
+	require.NoError(t, m.Remove("leftover-branch", false))
+	assert.DirExists(t, dir, "dry-run should preserve the directory")
+
+	// Use a successful command to simulate Git leaving the directory behind.
+	fake := filepath.Join(t.TempDir(), "fakegit")
+	if runtime.GOOS == "windows" {
+		fake += ".bat"
+		require.NoError(t, os.WriteFile(fake, []byte("@exit /b 0\r\n"), 0o755))
+	} else {
+		require.NoError(t, os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0o755))
+	}
+	t.Setenv("TT_CMD_GIT", fake)
+	m.CmdRunner.DryRun = false
+	require.NoError(t, m.Remove("leftover-branch", false))
 	_, statErr := os.Stat(dir)
 	assert.True(t, os.IsNotExist(statErr), "directory should be removed after Remove()")
 }
