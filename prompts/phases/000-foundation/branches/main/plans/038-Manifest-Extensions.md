@@ -150,24 +150,24 @@ var templateVarRegex = regexp.MustCompile(`\{\{(\w+):([\w][\w.-]*)\}\}`)
 
 ## Step-by-Step Implementation Guide
 
-1. **Red: manifest の単体テスト**
+1. [x] **Red: manifest の単体テスト**
    * `extensions_test.go` を追加し、`./scripts/process/build.sh --backend-only` で失敗を確認する。
-2. **manifest の実装**
+2. [x] **manifest の実装**
    * `extensions.go` と `Entity` のフィールドを追加し、単体テストが通るところまで実装する。
    * `git commit -m 'feat(prompt): load extension manifests and namespace their ids'`
-3. **Red: コンパイラ、ダイジェスト、テンプレート参照のテスト**
+3. [x] **Red: コンパイラ、ダイジェスト、テンプレート参照のテスト**
    * compiler と emitter のテストを追加し、失敗を確認する。
-4. **コンパイル経路の実装**
+4. [x] **コンパイル経路の実装**
    * `compiler.go`、`digest.go`、`template.go`、`prompt_tags_list.go` を更新する。
    * `git commit -m 'feat(prompt): compile and digest extension manifests'`
-5. **Red: 統合テスト**
+5. [x] **Red: 統合テスト**
    * `tests/tt/tt_prompt_extensions_test.go` を追加する。実装前は配布先が無いので失敗する。
-6. **文書**
+6. [x] **文書**
    * 本体、カタログ原本、ユーザーマニュアルを更新し、カタログを再生成する。
    * `git commit -m 'docs: describe prompt manifest extensions'`
-7. **検証**
+7. [x] **検証**
    * Verification Plan を実行する。失敗したら直して再実行する。
-8. **配布物**
+8. [x] **配布物**
    * 本体の `prompt-manifest-update` を変えたので、`tt prompt update --target all` でエージェント設定へ反映し、生成物をコミットする。
 
 ## Verification Plan
