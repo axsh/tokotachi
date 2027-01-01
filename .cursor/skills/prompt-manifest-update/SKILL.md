@@ -73,6 +73,15 @@ prompts/manifest/
     └── refs/
 ```
 
+外部プロセスが置くマニフェストは `prompts/manifest/extensions/{app-name}/` に置く。
+`app-name` は `^[a-z0-9]+(-[a-z0-9]+)*$` に一致するディレクトリ名だけを受け入れる。
+各アプリディレクトリは `code_content` と同じく `policies`、`procedures`、`capabilities`、`refs` だけを持つ。
+拡張ファイルは `prompts/manifest/schemas` の既存スキーマで検証する。
+ソースの `id` はケバブケースのまま、ファイル名の語幹と一致させる。
+コンパイル後の識別子と配布名は `{id}.{app-name}` になる。
+例: `prompts/manifest/extensions/billing/capabilities/example.md` はスキル `example.billing` として配布する。
+`project.yaml` の sources に拡張用の glob を書く必要はない。
+
 ## 3. 改変の種類別手順
 
 ### 3.1 ルール（policy）を改変する
