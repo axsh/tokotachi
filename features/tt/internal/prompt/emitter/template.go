@@ -8,8 +8,8 @@ import (
 )
 
 // templateVarRegex matches {{kind:id}} patterns where kind is a word
-// and id is a word optionally containing hyphens.
-var templateVarRegex = regexp.MustCompile(`\{\{(\w+):([\w][\w-]*)\}\}`)
+// and id is a word optionally containing hyphens and dots.
+var templateVarRegex = regexp.MustCompile(`\{\{(\w+):([\w][\w.-]*)\}\}`)
 
 // TemplateContext holds the information needed to resolve template variables.
 type TemplateContext struct {
@@ -181,6 +181,9 @@ Supported kinds
   procedure   Workflows/{id}.md when the target has workflows; otherwise skills/{id}/SKILL.md
   capability  skills/{id}/SKILL.md
   target      Special variables: name, meta_dir
+
+Extension manifests under prompts/manifest/extensions/{app-name}/ use the
+compiled identifier {id}.{app-name} in these references.
 
 Unsupported / not resolved
 --------------------------

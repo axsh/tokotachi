@@ -67,6 +67,10 @@ func Compile(opts CompileOptions) (*CompileResult, error) {
 	entities, parseErrors := manifest.ParseAllEntities(cfg, rootDir)
 	result.Errors = append(result.Errors, parseErrors...)
 
+	extEntities, extErrors := manifest.LoadExtensions(filepath.Dir(paths.ProjectYAML))
+	result.Errors = append(result.Errors, extErrors...)
+	entities = append(entities, extEntities...)
+
 	// 4. Parse all arch docs
 	archPattern := cfg.Sources["memory_docs"]
 	var memDocs []*manifest.MemoryDoc
@@ -85,6 +89,8 @@ func Compile(opts CompileOptions) (*CompileResult, error) {
 		schemaErrors := validator.ValidateSchema(e)
 		result.Errors = append(result.Errors, schemaErrors...)
 	}
+
+	manifest.NamespaceExtensions(entities)
 
 	// 6. ID uniqueness
 	idErrors := manifest.ValidateIDUniqueness(entities, memDocs)

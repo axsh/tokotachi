@@ -103,6 +103,12 @@ func Deploy(opts DeployOptions) (*DeployResult, error) {
 		return result, nil
 	}
 
+	if !opts.DryRun && compileResult.EmitResult != nil && opts.Mode != emitter.EmitModeSkip {
+		if err := cleanExtensionOrphans(paths.DeployRoot, target, compileResult); err != nil {
+			return nil, err
+		}
+	}
+
 	if !opts.DryRun {
 		postDigest, err := ComputeSourceDigest(cfg, rootDir, tags, tagRefs)
 		if err != nil {

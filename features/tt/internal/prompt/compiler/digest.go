@@ -44,6 +44,15 @@ func ComputeSourceDigest(cfg *manifest.ProjectConfig, rootDir string, tags []str
 		allFiles = append(allFiles, matches...)
 	}
 
+	manifestDir := extensionManifestDir(cfg, rootDir)
+	extEntities, extErrors := manifest.LoadExtensions(manifestDir)
+	if len(extErrors) > 0 {
+		return "", fmt.Errorf("failed to load extension manifests: %s", extErrors[0].Error())
+	}
+	for _, e := range extEntities {
+		allFiles = append(allFiles, e.FilePath)
+	}
+
 	// Convert to relative paths and deduplicate
 	relPaths := make(map[string]string) // rel -> abs
 	for _, absPath := range allFiles {
@@ -82,6 +91,16 @@ func ComputeSourceDigest(cfg *manifest.ProjectConfig, rootDir string, tags []str
 	hasher.Write([]byte(tagRefs))
 
 	return hex.EncodeToString(hasher.Sum(nil)), nil
+}
+
+func extensionManifestDir(cfg *manifest.ProjectConfig, rootDir string) string {
+	for _, pattern := range cfg.Sources {
+		slash := filepath.ToSlash(pattern)
+		if i := strings.Index(slash, "/manifest/"); i >= 0 {
+			return filepath.Join(rootDir, filepath.FromSlash(slash[:i+len("/manifest")]))
+		}
+	}
+	return filepath.Join(rootDir, "prompts", "manifest")
 }
 
 // LoadDigest reads the previous digest from the digest file.

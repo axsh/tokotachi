@@ -60,6 +60,12 @@ func runPromptTagsList(cmd *cobra.Command, args []string) error {
 	for _, e := range parseErrors {
 		fmt.Fprintf(cmd.ErrOrStderr(), "WARNING: %s\n", e.Error())
 	}
+	extEntities, extErrors := manifest.LoadExtensions(filepath.Dir(paths.ProjectYAML))
+	for _, e := range extErrors {
+		fmt.Fprintf(cmd.ErrOrStderr(), "WARNING: %s\n", e.Error())
+	}
+	entities = append(entities, extEntities...)
+	manifest.NamespaceExtensions(entities)
 
 	type member struct {
 		kind string
