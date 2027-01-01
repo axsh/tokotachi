@@ -58,8 +58,12 @@ func LoadExtensions(manifestDir string) ([]*Entity, []ValidationError) {
 			errors = append(errors, ValidationError{File: appPath, Message: statErr.Error()})
 			continue
 		}
-		if !appInfo.IsDir() || branchpath.IsLink(appInfo) {
+		if branchpath.IsLink(appInfo) {
 			errors = append(errors, ValidationError{File: appPath, Message: "extension app entry must be a real directory"})
+			continue
+		}
+		if !appInfo.IsDir() {
+			// Files directly under extensions/ are documentation, not app directories.
 			continue
 		}
 		app := entry.Name()

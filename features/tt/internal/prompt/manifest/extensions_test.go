@@ -80,8 +80,42 @@ func TestValidExtensionAppName_Reserved(t *testing.T) {
 	}
 }
 
+func TestLoadExtensions_IgnoresRootFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeExtFile(t, filepath.Join(dir, "extensions", "README.md"), "# extensions\n")
+	writeExtFile(t, filepath.Join(dir, "extensions", "notes.txt"), "ignored\n")
+	writeExtFile(t, filepath.Join(dir, "extensions", ".gitkeep"), "")
+
+	entities, errs := LoadExtensions(dir)
+	if len(errs) != 0 {
+		t.Fatalf("root files must be ignored, got errors: %v", errs)
+	}
+	if len(entities) != 0 {
+		t.Fatalf("expected no entities, got %d", len(entities))
+	}
+}
+
+func TestLoadExtensions_RootFilesDoNotHideApps(t *testing.T) {
+	dir := t.TempDir()
+	writeExtFile(t, filepath.Join(dir, "extensions", "README.md"), "# extensions\n")
+	writeExtFile(t, filepath.Join(dir, "extensions", "billing", "capabilities", "example.md"), capMD("example", ""))
+
+	entities, errs := LoadExtensions(dir)
+	if len(errs) != 0 {
+		t.Fatalf("unexpected errors: %v", errs)
+	}
+	if len(entities) != 1 {
+		t.Fatalf("got %d entities, want 1", len(entities))
+	}
+	NamespaceExtensions(entities)
+	if entities[0].ID != "example.billing" {
+		t.Fatalf("namespaced id = %s, want example.billing", entities[0].ID)
+	}
+}
+
 func TestLoadExtensions_RejectsUnknownLayout(t *testing.T) {
 	dir := t.TempDir()
+	writeExtFile(t, filepath.Join(dir, "extensions", "README.md"), "# extensions\n")
 	writeExtFile(t, filepath.Join(dir, "extensions", "billing", "notes.md"), capMD("notes", ""))
 	_, errs := LoadExtensions(dir)
 	if len(errs) == 0 {

@@ -6,6 +6,59 @@ import (
 	"testing"
 )
 
+func TestCompile_ReadmeOnlySucceeds(t *testing.T) {
+	tmpDir := t.TempDir()
+	copyTestdata(t, filepath.Join("testdata", "valid"), tmpDir)
+	readme := filepath.Join(tmpDir, "prompts", "manifest", "extensions", "README.md")
+	if err := os.MkdirAll(filepath.Dir(readme), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(readme, []byte("# extensions\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Compile(CompileOptions{
+		ProjectPath: filepath.Join(tmpDir, "prompts", "manifest", "project.yaml"),
+		DryRun:      true,
+	})
+	if err != nil {
+		t.Fatalf("Compile() error = %v", err)
+	}
+	if len(result.Errors) > 0 {
+		t.Fatalf("Compile() errors: %v", result.Errors)
+	}
+}
+
+func TestComputeSourceDigest_ReadmeDoesNotChangeDigest(t *testing.T) {
+	tmpDir := t.TempDir()
+	copyTestdata(t, filepath.Join("testdata", "valid"), tmpDir)
+	projectPath := filepath.Join(tmpDir, "prompts", "manifest", "project.yaml")
+	cfg, err := LoadConfig(projectPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d1, err := ComputeSourceDigest(cfg, tmpDir, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	readme := filepath.Join(tmpDir, "prompts", "manifest", "extensions", "README.md")
+	if err := os.MkdirAll(filepath.Dir(readme), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(readme, []byte("# extensions\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	d2, err := ComputeSourceDigest(cfg, tmpDir, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d1 != d2 {
+		t.Fatal("digest changed after adding a skipped extensions README")
+	}
+}
+
 func TestCompile_NoExtensionsSucceeds(t *testing.T) {
 	projectPath := filepath.Join("testdata", "valid", "prompts", "manifest", "project.yaml")
 	result, err := Compile(CompileOptions{
