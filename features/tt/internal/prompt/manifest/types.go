@@ -25,8 +25,10 @@ type Entity struct {
 	ID         string         `yaml:"id"`
 	Title      string         `yaml:"title"`
 	Selected   bool           `yaml:"selected"`
-	FilePath   string         `yaml:"-"`
-	Raw        map[string]any `yaml:"-"`
+	FilePath     string         `yaml:"-"`
+	Raw          map[string]any `yaml:"-"`
+	ExtensionApp string         `yaml:"-"`
+	LocalID      string         `yaml:"-"`
 }
 
 func (e *Entity) UnmarshalYAML(value *yaml.Node) error {
