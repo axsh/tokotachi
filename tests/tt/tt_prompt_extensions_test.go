@@ -299,11 +299,51 @@ func TestPromptExtensions_DigestChanges(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestPromptExtensions_ReadmeIgnored(t *testing.T) {
+	tmp := t.TempDir()
+	writeExtensionFixture(t, tmp, false)
+
+	extRoot := filepath.Join(tmp, "prompts", "manifest", "extensions")
+	require.NoError(t, os.MkdirAll(extRoot, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(extRoot, "README.md"), []byte("# extensions\nPlace app folders here.\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(extRoot, "notes.txt"), []byte("ignored\n"), 0o644))
+
+	stdout, stderr, code := runTTInDir(t, tmp, "prompt", "compile", "--target", "cursor")
+	require.Equal(t, 0, code, stdout+stderr)
+
+	stdout, stderr, code = runTTInDir(t, tmp, "prompt", "deploy", "--target", "cursor", "--force")
+	require.Equal(t, 0, code, stdout+stderr)
+	_, err := os.Stat(filepath.Join(tmp, ".cursor", "skills", "portable-file-references", "SKILL.md"))
+	require.NoError(t, err)
+	_, err = os.Stat(filepath.Join(tmp, ".cursor", "skills", "README", "SKILL.md"))
+	require.True(t, os.IsNotExist(err), "README must not become a skill")
+	_, err = os.Stat(filepath.Join(tmp, ".cursor", "rules", "README.mdc"))
+	require.True(t, os.IsNotExist(err), "README must not become a rule")
+	_, err = os.Stat(filepath.Join(tmp, ".cursor", "skills", "example.billing", "SKILL.md"))
+	require.True(t, os.IsNotExist(err), "no extension skill should exist before the app folder is added")
+
+	writeExtensionFixture(t, tmp, true)
+	stdout, stderr, code = runTTInDir(t, tmp, "prompt", "deploy", "--target", "cursor", "--force")
+	require.Equal(t, 0, code, stdout+stderr)
+	skillPath := filepath.Join(tmp, ".cursor", "skills", "example.billing", "SKILL.md")
+	data, err := os.ReadFile(skillPath)
+	require.NoError(t, err)
+	require.Contains(t, string(data), "name: example.billing")
+	_, err = os.Stat(filepath.Join(tmp, ".cursor", "skills", "README", "SKILL.md"))
+	require.True(t, os.IsNotExist(err), "README must not become a skill after the app folder is added")
+
+	require.NoError(t, os.WriteFile(filepath.Join(extRoot, "billing", "notes.md"), []byte("extra\n"), 0o644))
+	stdout, stderr, code = runTTInDir(t, tmp, "prompt", "compile", "--target", "cursor")
+	require.NotEqual(t, 0, code, "app-level notes.md must still fail compile")
+	require.Contains(t, stdout+stderr, "notes.md")
+}
+
 func TestPromptExtensions_Docs(t *testing.T) {
 	root := projectRoot()
 	files := []string{
 		filepath.Join(root, "prompts", "manifest", "code_content", "capabilities", "prompt-manifest-update.md"),
 		filepath.Join(root, "catalog", "originals", "axsh", "go-standard-project", "base", "prompts", "manifest", "code_content", "capabilities", "prompt-manifest-update.md"),
+		filepath.Join(root, "docs", "manual", "tt-user-manual.md"),
 	}
 	for _, path := range files {
 		data, err := os.ReadFile(path)
@@ -311,5 +351,12 @@ func TestPromptExtensions_Docs(t *testing.T) {
 		text := string(data)
 		require.True(t, strings.Contains(text, "prompts/manifest/extensions/"), path)
 		require.True(t, strings.Contains(text, "{id}.{app-name}"), path)
+		require.True(t, strings.Contains(text, "README"), path)
+		require.True(t, strings.Contains(text, "フォルダだけ"), path)
 	}
+
+	readmePath := filepath.Join(root, "catalog", "originals", "axsh", "go-standard-project", "base", "prompts", "manifest", "extensions", "README.md")
+	readme, err := os.ReadFile(readmePath)
+	require.NoError(t, err)
+	require.Contains(t, string(readme), "フォルダだけ")
 }

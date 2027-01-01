@@ -247,7 +247,7 @@ tt scaffold [category] [name] [flags]
 
 ### 16. `prompt` --- プロンプトマニフェストの管理
 プロンプトマニフェストのコンパイル、デプロイ、更新を行うサブコマンドグループです。
-エージェント向けのルール、スキル、ワークフローは `prompts/manifest/code_content/` を編集し、各エージェントの設定ディレクトリに配布します。外部プロセスのマニフェストは `prompts/manifest/extensions/{app-name}/` に置きます。`app-name` は `^[a-z0-9]+(-[a-z0-9]+)*$` に一致する名前だけを受け付け、配布名は `{id}.{app-name}` になります。拡張ファイルも `prompts/manifest/schemas` の既存スキーマで検証します。
+エージェント向けのルール、スキル、ワークフローは `prompts/manifest/code_content/` を編集し、各エージェントの設定ディレクトリに配布します。外部プロセスのマニフェストは `prompts/manifest/extensions/{app-name}/` に置きます。`app-name` は `^[a-z0-9]+(-[a-z0-9]+)*$` に一致する名前だけを受け付け、配布名は `{id}.{app-name}` になります。`extensions` 直下には README を置けます。読み込み対象はフォルダだけであり、直下のファイルは読み飛ばします。拡張ファイルも `prompts/manifest/schemas` の既存スキーマで検証します。
 
 #### `prompt compile` --- マニフェストのコンパイル
 プロンプトマニフェストとメモリドキュメントをコンパイルします。
