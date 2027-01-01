@@ -87,6 +87,7 @@ prompts/manifest/
 
 外部プロセスが置くマニフェストは `prompts/manifest/extensions/{app-name}/` に置く。
 `app-name` は `^[a-z0-9]+(-[a-z0-9]+)*$` に一致するディレクトリ名だけを受け入れる。
+`extensions` 直下には README を置ける。読み込み対象はフォルダだけであり、直下のファイルは読み飛ばす。
 各アプリディレクトリは `code_content` と同じく `policies`、`procedures`、`capabilities`、`refs` だけを持つ。
 拡張ファイルは `prompts/manifest/schemas` の既存スキーマで検証する。
 ソースの `id` はケバブケースのまま、ファイル名の語幹と一致させる。
